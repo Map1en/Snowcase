@@ -128,6 +128,27 @@ fn keys_that_are_too_generic_or_only_an_avatar_are_not_offered() {
 }
 
 #[test]
+fn titles_drop_extensions_versions_and_duplicate_suffixes_but_keep_avatar_names() {
+    let cases = [
+        ("Mafuyu_v3.0.7.zip", "Mafuyu"),
+        ("Mafuyu.Cian_BearStripeScarf_v1.0.0 (1).zip", "Mafuyu.Cian_BearStripeScarf"),
+        ("sample08_setA_ver1.05_20250102.zip", "sample08_setA"),
+        ("こぐまのぼうし3Dモデル1.01.zip", "こぐまのぼうし3Dモデル"),
+        ("Kipfel_3.1.0", "Kipfel"),
+        ("20250102.zip", "20250102"),
+        ("Sample Muffler", "Sample Muffler"),
+        ("SampleGUI_v.2.0.8_JapaneseEdition.zip", "SampleGUI_JapaneseEdition"),
+        ("SampleWF_20230401_01_Core_2019.unitypackage", "SampleWF_01_Core_2019"),
+        ("【SAMPLE】 Kipfel cloth Texture_A", "【SAMPLE】 Kipfel cloth Texture_A"),
+        ("サンプルワンピ【フルセット】v2.6.unitypackage", "サンプルワンピ【フルセット】"),
+        ("[Sample Collection] Winter Coat Mafuyu v1.0.unitypackage", "[Sample Collection] Winter Coat Mafuyu"),
+    ];
+    for (name, title) in cases {
+        assert_eq!(title_of(name), title, "{name}");
+    }
+}
+
+#[test]
 fn words_split_camel_case_digits_and_wide_text() {
     assert_eq!(words("BearStripeScarf"), ["Bear", "Stripe", "Scarf"]);
     assert_eq!(words("forKipfel"), ["for", "Kipfel"]);
