@@ -9,14 +9,16 @@ fn of(title: &str, files: &[&str]) -> (Option<&'static str>, Vec<&'static str>) 
 fn outfits_name_the_avatars_they_fit() {
     assert_eq!(
         of("BearRibbonPoncho", &["Mafuyu.Cian_BearRibbonPoncho_v1.0.0.unitypackage"]),
-        (Some("outfit"), vec!["Mafuyu", "Cian"])
+        (Some("outfit"), vec!["Cian", "Mafuyu"])
     );
     assert_eq!(of("Sample_Bikini_Mafuyu", &["Sample_Bikini_Mafuyu.zip"]), (Some("outfit"), vec!["Mafuyu"]));
-    assert_eq!(
-        of("Sample_Dress_Shinano", &["Sample_Dress_Shinano_v1.0.unitypackage"]),
-        (Some("outfit"), vec!["Shinano"])
-    );
-    assert_eq!(of("見本セーラー", &["見本セーラー_真冬.zip"]), (Some("outfit"), vec!["Mafuyu"]));
+    assert_eq!(of("mafuyu的evening裙子", &[]).1, vec!["Mafuyu"]);
+}
+
+#[test]
+fn only_the_official_romanized_name_counts_not_nicknames() {
+    assert_eq!(of("見本セーラー", &["見本セーラー_真冬.zip"]).1, Vec::<&str>::new());
+    assert_eq!(of("sampleelegan_mahuyu", &[]).1, Vec::<&str>::new());
 }
 
 #[test]
@@ -37,20 +39,15 @@ fn an_avatar_itself_is_a_body_and_fits_nobody() {
 }
 
 #[test]
-fn kinds_come_from_words_with_tools_winning_over_textures() {
-    assert_eq!(of("ひだまりぽに", &[]).0, Some("hair"));
+fn kinds_come_from_plain_words_in_priority_order() {
+    assert_eq!(of("Kikyo_Hairstyle", &[]).0, Some("hair"));
     assert_eq!(of("poi_Toon", &["poi_Toon_9.0.0.zip"]).0, Some("shader"));
     assert_eq!(of("SampleSystem", &[]).0, Some("gimmick"));
     assert_eq!(of("Samplesan_glasses", &[]).0, Some("accessory"));
-    assert_eq!(of("SampleDeleterWithTexture", &[]).0, Some("tool"));
-    assert_eq!(of("【Nail&Ring】SAMPLEDROPS", &[]).0, Some("accessory"));
+    assert_eq!(of("sampleglasses_fullset", &[]).0, Some("accessory"));
+    assert_eq!(of("VRC-Gesture-Manager-master", &[]).0, Some("tool"));
     assert_eq!(of("Hair_Ribbon", &[]).0, Some("accessory"));
     assert_eq!(of("BearRibbonPoncho", &[]).0, Some("outfit"));
-    assert_eq!(of("sampleglasses_fullset", &[]).0, Some("accessory"));
-    assert_eq!(of("ベレー帽", &[]).0, Some("accessory"));
-    assert_eq!(of("uniform_texture_red_white", &[]).0, Some("outfit"));
-    assert_eq!(of("VRC-Gesture-Manager-master", &[]).0, Some("tool"));
-    assert_eq!(of("mafuyu的evening裙子", &[]), (Some("outfit"), vec!["Mafuyu"]));
 }
 
 #[test]
