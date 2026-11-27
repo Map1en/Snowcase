@@ -234,11 +234,11 @@ status.background:
   ja: ファイルを整理中 %{done} / %{total}
   ko: 파일 정리 중 %{done} / %{total}
 status.packages:
-  en: Reading packages %{done} / %{total}
-  zh-CN: 探查包 %{done} / %{total}
-  zh-TW: 讀取套件 %{done} / %{total}
-  ja: パッケージを読み取り中 %{done} / %{total}
-  ko: 패키지 읽는 중 %{done} / %{total}
+  en: Reading details %{done} / %{total}
+  zh-CN: 详细读取 %{done} / %{total}
+  zh-TW: 詳細讀取 %{done} / %{total}
+  ja: 詳細を読み取り中 %{done} / %{total}
+  ko: 세부 정보 읽는 중 %{done} / %{total}
 status.paused:
   en: paused
   zh-CN: 已暂停
