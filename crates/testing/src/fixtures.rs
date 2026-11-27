@@ -7,7 +7,8 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use snowcase_core::FileKind;
 use snowcase_core::ingest::files::FileInfo;
-use snowcase_core::library::Library;
+use snowcase_core::ingest::vn3::parse_vn3;
+use snowcase_core::library::{Done, Library, Outcome, Task, run};
 use snowcase_core::snapshot::item_node;
 use snowcase_core::{FacetKey, FacetValue, FolderId};
 use snowcase_core::ingest::names::CodePage;
@@ -77,6 +78,38 @@ pub fn scanned(count: usize) -> (Fixture, tempfile::TempDir) {
         .library
         .scan_root(assets.path(), CodePage::Other)
         .expect("scan fixture assets");
+    (fixture, assets)
+}
+
+const LICENSE: &str = "2. 利用条件
+ A. 個人による利用
+ 非営利目的に限り許可します
+3. 特記事項
+ X. 特記事項
+                        NFTとしての利用は禁止します
+4. 権利者
+この利用規約は、VN3ライセンスVer.1.10のテンプレートを利用して、                       サンプルによって作成されました。";
+
+pub fn licensed() -> (Fixture, tempfile::TempDir) {
+    let assets = tempfile::tempdir().expect("create asset directory");
+    let folder = assets.path().join("Hair");
+    std::fs::create_dir(&folder).expect("create item folder");
+    std::fs::write(folder.join("Hair.unitypackage"), unitypackage(&["Assets/Shop/Hair/Hair.prefab"]))
+        .expect("write package");
+    std::fs::write(folder.join("利用規約.pdf"), b"license").expect("write license");
+    let mut fixture = empty();
+    let library = &mut fixture.library;
+    library.scan_root(assets.path(), CodePage::Other).expect("scan fixture assets");
+    let files: Vec<Outcome> = library.pending_files().into_iter().map(run).collect();
+    library.apply_work(&files).expect("fingerprint fixture files");
+    let license = parse_vn3(LICENSE).expect("parse fixture license");
+    let read: Vec<Outcome> = library
+        .pending_contents()
+        .into_iter()
+        .filter(|work| matches!(work.task, Task::License { .. }))
+        .map(|work| Outcome { work, result: Ok(Done::License(Ok(Some(license.clone())))) })
+        .collect();
+    library.apply_work(&read).expect("record fixture license");
     (fixture, assets)
 }
 

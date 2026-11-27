@@ -15,6 +15,7 @@ mod query;
 
 pub use facts::ItemFacts;
 pub use hints::Hints;
+pub use licenses::{ItemLicense, LicenseCondition, LicenseMarks, Tone};
 pub(crate) use licenses::{Licenses, record};
 pub use packages::PackageSummary;
 pub use query::{Filter, Hit, Scope, SortKey};

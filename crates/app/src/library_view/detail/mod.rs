@@ -1,5 +1,6 @@
 mod booth;
 mod files;
+mod license;
 mod package_tree;
 mod tags;
 
@@ -13,7 +14,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Snapshot, item_node};
-use snowcase_core::{FacetKey, ItemId, LocationState};
+use snowcase_core::{BlobId, FacetKey, ItemId, LocationState};
 
 use crate::i18n::tr;
 use crate::library_view::*;
@@ -44,14 +45,7 @@ impl LibraryView {
         .into_iter()
         .flatten()
         .collect();
-        let main_path = library.main_file(id).map(|main| main.blob_id).and_then(|blob| {
-            library.files(id).into_iter().find(|view| view.file.blob_id == blob).and_then(|view| {
-                view.locations
-                    .iter()
-                    .find(|location| location.state == LocationState::Present)
-                    .map(|location| library.location_path(location))
-            })
-        });
+        let main_path = library.main_file(id).and_then(|main| present_path(library, id, main.blob_id));
         let title = h_flex()
             .justify_between()
             .items_start()
@@ -107,6 +101,7 @@ impl LibraryView {
             .gap_5()
             .p_4()
             .child(self.render_attributes(id, library, cx))
+            .children(self.render_license(id, library, cx))
             .child(self.render_tags(id, library, cx))
             .child(self.render_folders(id, library, cx))
             .child(self.render_files(id, library, cx));
@@ -156,23 +151,38 @@ impl LibraryView {
             if let Some(shop) = shop {
                 cell = cell.child(div().px_2().text_sm().child(shop));
             }
-            rows = rows.child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        div()
-                            .w(px(56.))
-                            .flex_shrink_0()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(tr!(cx, label)),
-                    )
-                    .child(cell),
-            );
+            rows = rows.child(attribute_row(tr!(cx, label), cell, theme));
+        }
+        if let Some(summary) = self.license_summary(id, library, cx) {
+            empty = false;
+            rows = rows.child(attribute_row(tr!(cx, "license.label"), summary, theme));
         }
         section(tr!(cx, "item.attributes")).child(rows).when(empty, |this| {
             this.child(div().text_sm().text_color(theme.muted_foreground).child(tr!(cx, "item.no_attributes")))
         })
     }
+}
+
+pub(crate) fn present_path(library: &Snapshot, id: ItemId, blob: BlobId) -> Option<String> {
+    library.files(id).into_iter().find(|view| view.file.blob_id == blob).and_then(|view| {
+        view.locations
+            .iter()
+            .find(|location| location.state == LocationState::Present)
+            .map(|location| library.location_path(location))
+    })
+}
+
+fn attribute_row(label: SharedString, cell: impl IntoElement, theme: &Theme) -> Div {
+    h_flex()
+        .gap_2()
+        .items_center()
+        .child(
+            div()
+                .w(px(56.))
+                .flex_shrink_0()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(label),
+        )
+        .child(cell)
 }

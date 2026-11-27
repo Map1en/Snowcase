@@ -98,6 +98,8 @@ pub struct LibraryView {
     pending_imports: usize,
     last_failures: usize,
     open_nodes: HashSet<TreeNode>,
+    license_open: bool,
+    license_choice: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -240,6 +242,8 @@ impl LibraryView {
             pending_imports: 0,
             last_failures: 0,
             open_nodes: HashSet::new(),
+            license_open: false,
+            license_choice: 0,
             _subscriptions: subscriptions,
         };
         view.apply_locale(window, cx);
@@ -402,6 +406,7 @@ impl LibraryView {
         if self.selected != id {
             self.tag_input.update(cx, |input, cx| input.set_value("", window, cx));
             self.open_nodes.clear();
+            self.license_choice = 0;
             self.booth_status = None;
             self.booth_input.update(cx, |input, cx| input.set_value("", window, cx));
         }

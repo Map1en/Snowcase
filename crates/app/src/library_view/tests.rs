@@ -517,3 +517,23 @@ fn list_columns_sort_and_resize_and_the_layout_is_remembered(cx: &mut TestAppCon
     });
     assert!((width(window, ("column", 1usize), cx) - remembered).abs() < 1.);
 }
+
+#[gpui_kit::test]
+fn a_license_is_one_attribute_line_that_opens_into_every_term(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::licensed();
+    let (window, _) = open_library(library, cx);
+
+    click(window, ("asset", 0usize), cx);
+    assert!(exists(window, "license-summary", cx));
+    assert!(!exists(window, "license", cx));
+
+    click(window, "license-summary", cx);
+    assert!(exists(window, "license", cx));
+    assert!(exists(window, "license-notes", cx));
+    assert!(exists(window, ("license-term", 0usize), cx));
+    assert!(exists(window, ("license-term", 22usize), cx));
+    assert!(exists(window, "open-license", cx));
+
+    click(window, "license-summary", cx);
+    assert!(!exists(window, "license", cx));
+}

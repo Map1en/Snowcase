@@ -1,7 +1,7 @@
 
 use snowcase_store::{FacetKey, FolderId, Item, ItemFile, ItemId, RootId, Tag, TagId};
 
-use super::{Snapshot, shown_name};
+use super::{LicenseCondition, Snapshot, shown_name};
 use super::facts::tally;
 use crate::ingest::names::tag_key;
 
@@ -22,6 +22,7 @@ pub struct Filter {
     pub target: Option<String>,
     pub shop: Option<String>,
     pub tag: Option<TagId>,
+    pub license: Vec<LicenseCondition>,
 }
 
 impl Filter {
@@ -122,7 +123,8 @@ impl Snapshot {
             && wanted(FacetKey::Category, &filter.category)
             && wanted(FacetKey::Target, &filter.target)
             && filter.shop.as_ref().is_none_or(|shop| facts.shop.as_ref() == Some(shop))
-            && filter.tag.is_none_or(|tag| facts.all_tags.contains(&tag));
+            && filter.tag.is_none_or(|tag| facts.all_tags.contains(&tag))
+            && (filter.license.is_empty() || self.license_marks(item.id, &filter.license).is_some());
         fits && (needle.is_empty()
             || item.title.to_lowercase().contains(needle)
             || facts.shop.as_ref().is_some_and(|shop| shop.to_lowercase().contains(needle))
