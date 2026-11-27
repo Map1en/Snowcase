@@ -223,6 +223,19 @@ impl Vn3Item {
         }
     }
 
+    pub fn section(self) -> usize {
+        match self {
+            Self::PersonalUse | Self::CorporateUse => 0,
+            Self::SocialPlatformUpload | Self::GamePlatformUpload | Self::ThirdPartyUpload => 1,
+            Self::SexualExpression | Self::ViolentExpression | Self::PoliticalOrReligiousUse => 2,
+            Self::Adjustment | Self::Modification | Self::UseForOtherModels | Self::Outsourcing => 3,
+            Self::Redistribution | Self::ModifiedDistribution => 4,
+            Self::VideoAndStreaming | Self::Publications | Self::Merchandise | Self::SoftwareEmbedding => 5,
+            Self::MeshReuse | Self::CompatibleCreation | Self::DerivativeWork => 6,
+            Self::Credit | Self::TransferOfRights => 7,
+        }
+    }
+
     fn options(self) -> Options {
         match self {
             Self::PersonalUse | Self::CorporateUse => SUBJECT,

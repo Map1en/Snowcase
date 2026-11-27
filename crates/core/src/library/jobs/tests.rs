@@ -422,9 +422,74 @@ fn a_recognized_license_belongs_to_its_item_and_survives_reopening() {
         .unwrap();
 
     let item = library.items()[0].id;
-    assert_eq!(library.licenses_of(item), [&license]);
+    assert_eq!(library.licenses_of(item).iter().map(|found| found.license).collect::<Vec<_>>(), [&license]);
     drop(library);
     let reopened = Library::open(data.path()).unwrap();
-    assert_eq!(reopened.licenses_of(item), [&license]);
+    assert_eq!(reopened.licenses_of(item).iter().map(|found| found.license).collect::<Vec<_>>(), [&license]);
     assert!(!reopened.pending_contents().iter().any(|work| matches!(work.task, Task::License { .. })));
+}
+
+#[test]
+fn a_license_filter_drops_only_items_whose_every_license_says_no() {
+    use crate::ingest::vn3::{Vn3Answer, Vn3Item};
+    use crate::snapshot::{Filter, LicenseCondition, LicenseMarks, SortKey};
+
+    let data = tempfile::tempdir().unwrap();
+    let assets = tempfile::tempdir().unwrap();
+    write(assets.path(), "Hair/Hair.unitypackage", PACKAGE);
+    write(assets.path(), "Hair/terms_a.pdf", b"first license");
+    write(assets.path(), "Hair/terms_b.pdf", b"second license");
+    write(assets.path(), "Shoes/Shoes.unitypackage", b"other package");
+    let mut library = Library::open(data.path()).unwrap();
+    library.scan_root(assets.path(), CodePage::Other).unwrap();
+    let files: Vec<Outcome> = library.pending_files().into_iter().map(run).collect();
+    library.apply_work(&files).unwrap();
+    let vn3 = |personal: &str, notes: &str| {
+        parse_vn3(&format!(
+            "2. 利用条件\n A. 個人による利用\n {personal}\n3. 特記事項\n X. 特記事項\n {notes}\n\
+             4. 権利者\nこの利用規約は、VN3ライセンスVer.1.10のテンプレートを利用して、サンプルによって作成されました。"
+        ))
+        .unwrap()
+    };
+    let outcomes: Vec<Outcome> = library
+        .pending_contents()
+        .into_iter()
+        .filter(|work| matches!(work.task, Task::License { .. }))
+        .map(|work| {
+            let license = if work.path.ends_with("terms_a.pdf") {
+                vn3("非営利目的に限り許可します", "なし")
+            } else {
+                vn3("営利・非営利の目的問わず利用を許可します", "NFTとしての利用は禁止します")
+            };
+            Outcome { work, result: Ok(Done::License(Ok(Some(license)))) }
+        })
+        .collect();
+    library.apply_work(&outcomes).unwrap();
+    let find = |title: &str| library.items().iter().find(|item| item.title.contains(title)).unwrap().id;
+    let (hair, shoes) = (find("Hair"), find("Shoes"));
+    let personal = |accepted: &[Vn3Answer]| {
+        vec![LicenseCondition { item: Vn3Item::PersonalUse, accepted: accepted.to_vec() }]
+    };
+    let shown = |conditions: Vec<LicenseCondition>| {
+        let filter = Filter { license: conditions, ..Filter::default() };
+        library.query(&filter, SortKey::Name).iter().map(|item| item.id).collect::<Vec<_>>()
+    };
+
+    assert_eq!(library.licenses_of(hair).len(), 2);
+    assert_eq!(
+        library.license_marks(hair, &personal(&[Vn3Answer::AnyPurpose])),
+        Some(LicenseMarks { unsure: false, notes: true, multiple: true })
+    );
+    assert_eq!(
+        library.license_marks(hair, &personal(&[Vn3Answer::NonCommercialOnly])),
+        Some(LicenseMarks { unsure: false, notes: false, multiple: true })
+    );
+    let corporate = vec![LicenseCondition { item: Vn3Item::CorporateUse, accepted: vec![Vn3Answer::AnyPurpose] }];
+    assert_eq!(library.license_marks(hair, &corporate).map(|marks| marks.unsure), Some(true));
+    assert_eq!(
+        library.license_marks(shoes, &personal(&[Vn3Answer::Deny])),
+        Some(LicenseMarks { unsure: true, ..LicenseMarks::default() })
+    );
+    assert_eq!(shown(personal(&[Vn3Answer::Deny])), [shoes]);
+    assert_eq!(shown(personal(&[Vn3Answer::AnyPurpose])).len(), 2);
 }
