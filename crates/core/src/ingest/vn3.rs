@@ -236,7 +236,7 @@ impl Vn3Item {
         }
     }
 
-    fn options(self) -> Options {
+    pub fn options(self) -> &'static [(&'static str, Vn3Answer)] {
         match self {
             Self::PersonalUse | Self::CorporateUse => SUBJECT,
             Self::ThirdPartyUpload => THIRD_PARTY,

@@ -899,3 +899,15 @@ vn3.answer.Unknown:
   zh-TW: "需確認"
   ja: "要確認"
   ko: "확인 필요"
+license.unsure_mark:
+  en: "Needs checking"
+  zh-CN: "需确认"
+  zh-TW: "需確認"
+  ja: "要確認"
+  ko: "확인 필요"
+license.pick_item:
+  en: "Pick a term"
+  zh-CN: "选择条目"
+  zh-TW: "選擇條目"
+  ja: "項目を選ぶ"
+  ko: "항목 선택"

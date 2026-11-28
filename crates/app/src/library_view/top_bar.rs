@@ -23,10 +23,11 @@ impl LibraryView {
                         .child(Select::new(state).id(id).placeholder(label).cleanable(true).small())
                 })
         };
-        let filter_label = if active.is_empty() {
+        let count = active.len() + self.filter.license.len();
+        let filter_label = if count == 0 {
             tr!(cx, "filter.more")
         } else {
-            format!("{} · {}", tr!(cx, "filter.more"), active.len()).into()
+            format!("{} · {count}", tr!(cx, "filter.more")).into()
         };
         let chips = active.into_iter().map(|(field, value)| {
             let (key, id) = match field {
@@ -94,7 +95,7 @@ impl LibraryView {
                         cx.notify();
                     })),
             )
-            .child(h_flex().flex_1().min_w_0().gap_1().overflow_hidden().children(chips));
+            .child(h_flex().flex_1().min_w_0().gap_1().overflow_hidden().children(chips).children(self.license_chips(cx)));
         v_flex()
             .border_b_1()
             .border_color(theme.border)
@@ -111,8 +112,20 @@ impl LibraryView {
                         .children(select(FilterField::Category, "filter-category", tr!(cx, "filter.category")))
                         .children(select(FilterField::Target, "filter-target", tr!(cx, "filter.target")))
                         .children(select(FilterField::Shop, "filter-shop", tr!(cx, "filter.shop")))
-                        .children(select(FilterField::Tag, "filter-tag", tr!(cx, "item.tags"))),
+                        .children(select(FilterField::Tag, "filter-tag", tr!(cx, "item.tags")))
+                        .child(
+                            Button::new("license-filter-toggle")
+                                .ghost()
+                                .small()
+                                .label(tr!(cx, "license.label"))
+                                .selected(self.license_filter_open)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.license_filter_open = !this.license_filter_open;
+                                    cx.notify();
+                                })),
+                        ),
                 )
+                .when(self.license_filter_open, |this| this.child(self.render_license_filter(cx)))
             })
     }
 }

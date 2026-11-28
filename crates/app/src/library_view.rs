@@ -1,5 +1,6 @@
 mod detail;
 mod grid;
+mod license_filter;
 mod nav;
 mod status_bar;
 mod top_bar;
@@ -22,7 +23,7 @@ use crate::i18n::{Locale, tr};
 use crate::library_store::{LibraryChanged, LibraryStore};
 use crate::utils::prefs;
 
-pub(crate) use detail::{BoothStatus, TreeNode};
+pub(crate) use detail::{BoothStatus, TreeNode, answer_label, item_label};
 
 pub(crate) const RESCAN_AFTER: Duration = Duration::from_secs(60);
 
@@ -100,6 +101,8 @@ pub struct LibraryView {
     open_nodes: HashSet<TreeNode>,
     license_open: bool,
     license_choice: usize,
+    license_filter_open: bool,
+    license_item: Choices,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -143,7 +146,9 @@ impl LibraryView {
                 .into_iter()
                 .map(|field| (field, cx.new(|cx| SelectState::new(Vec::new(), None, window, cx))))
                 .collect();
+        let license_item = cx.new(|cx| SelectState::new(license_filter::license_item_choices(cx), None, window, cx));
         let mut subscriptions = vec![
+            cx.subscribe_in(&license_item, window, |_, _, _: &SelectEvent<Vec<Choice>>, _, cx| cx.notify()),
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.subscribe_in(&store, window, |this, _, _: &LibraryChanged, window, cx| {
                 this.refresh_choices(window, cx);
@@ -244,6 +249,8 @@ impl LibraryView {
             open_nodes: HashSet::new(),
             license_open: false,
             license_choice: 0,
+            license_filter_open: false,
+            license_item,
             _subscriptions: subscriptions,
         };
         view.apply_locale(window, cx);
@@ -330,6 +337,8 @@ impl LibraryView {
                     .collect(),
             ),
         ];
+        let items = license_filter::license_item_choices(cx);
+        self.license_item.update(cx, |select, cx| select.set_items(items, window, cx));
         for (field, items) in choices {
             let Some((_, select)) = self.selects.iter().find(|(candidate, _)| *candidate == field) else {
                 continue;

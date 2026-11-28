@@ -6,6 +6,7 @@ mod tags;
 
 pub(crate) use booth::BoothStatus;
 pub(crate) use files::TreeNode;
+pub(crate) use license::{answer_label, item_label};
 
 use std::path::Path;
 

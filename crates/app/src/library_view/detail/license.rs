@@ -16,12 +16,12 @@ use crate::library_view::widgets::*;
 
 const SECTIONS: usize = 8;
 
-fn item_label(item: Vn3Item, cx: &App) -> String {
+pub(crate) fn item_label(item: Vn3Item, cx: &App) -> String {
     let key = format!("vn3.item.{}", item.letter().to_ascii_lowercase());
     format!("{} {}", item.letter(), tr!(cx, &key))
 }
 
-fn answer_label(answer: Vn3Answer, cx: &App) -> SharedString {
+pub(crate) fn answer_label(answer: Vn3Answer, cx: &App) -> SharedString {
     let key = format!("vn3.answer.{answer:?}");
     tr!(cx, &key)
 }

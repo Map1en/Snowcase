@@ -178,7 +178,14 @@ impl LibraryView {
         };
         let id = item.id;
         let selected = self.selected == Some(id);
-        let hit = library.hit(id, &self.filter.search).map(|hit| hit_label(&hit, cx));
+        let marks = (!self.filter.license.is_empty())
+            .then(|| library.license_marks(id, &self.filter.license))
+            .flatten()
+            .and_then(|marks| license_filter::marks_label(marks, cx));
+        let hit = match (library.hit(id, &self.filter.search).map(|hit| hit_label(&hit, cx)), marks) {
+            (Some(hit), Some(marks)) => Some(format!("{hit} · {marks}").into()),
+            (hit, marks) => hit.or(marks),
+        };
         v_flex()
             .id(("asset", ix))
             .test_support()
