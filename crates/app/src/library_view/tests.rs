@@ -537,3 +537,28 @@ fn a_license_is_one_attribute_line_that_opens_into_every_term(cx: &mut TestAppCo
     click(window, "license-summary", cx);
     assert!(!exists(window, "license", cx));
 }
+
+#[gpui_kit::test]
+fn a_license_filter_drops_only_items_whose_license_clearly_says_no(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::licensed();
+    let (window, _) = open_library(library, cx);
+
+    click(window, "more-filters", cx);
+    click(window, "license-filter-toggle", cx);
+    assert!(exists(window, "license-filter", cx));
+    choose(window, "license-item", 0, cx);
+    assert_eq!(count(window, "license-option", cx), 5);
+
+    click(window, ("license-option", 3usize), cx);
+    assert_eq!(count(window, "asset", cx), 0);
+    assert!(exists(window, ("active-filter-license", 0usize), cx));
+
+    click(window, ("license-option", 1usize), cx);
+    assert_eq!(count(window, "asset", cx), 1);
+    assert!(exists(window, ("hit", 0usize), cx));
+
+    click(window, ("active-filter-license", 0usize), cx);
+    assert!(!exists(window, ("active-filter-license", 0usize), cx));
+    assert_eq!(count(window, "asset", cx), 1);
+    assert!(!exists(window, ("hit", 0usize), cx));
+}
