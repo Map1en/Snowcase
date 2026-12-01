@@ -273,6 +273,7 @@ fn items_from_the_same_package_folder_can_be_merged_from_the_detail(cx: &mut Tes
     assert_eq!(count(window, "asset", cx), 1);
     assert!(exists(window, "detail", cx));
     assert_eq!(count(window, "file", cx), 2);
+    assert_eq!(count(window, "open-file", cx), 2);
 }
 
 #[gpui_kit::test]
