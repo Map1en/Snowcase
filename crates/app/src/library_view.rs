@@ -8,6 +8,7 @@ mod widgets;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -16,14 +17,15 @@ use gpui_kit::component::*;
 use gpui_kit::*;
 use snowcase_core::ingest::files::{collect_files, inspect_file};
 use snowcase_core::library::Library;
-use snowcase_core::snapshot::{Filter, Scope, SortKey};
+use snowcase_core::snapshot::{Filter, Scope, Snapshot, SortKey};
 use snowcase_core::{FacetKey, ItemId, StoreError};
 
 use crate::i18n::{Locale, tr};
 use crate::library_store::{LibraryChanged, LibraryStore};
+use crate::previews::{Preview, Thumb, ThumbDir, Thumbs};
 use crate::utils::prefs;
 
-pub(crate) use detail::{BoothStatus, TreeNode, answer_label, item_label};
+pub(crate) use detail::{BoothStatus, TreeNode, answer_label, item_label, present_path};
 
 pub(crate) const RESCAN_AFTER: Duration = Duration::from_secs(60);
 
@@ -103,6 +105,9 @@ pub struct LibraryView {
     license_choice: usize,
     license_filter_open: bool,
     license_item: Choices,
+    thumbs: Option<Thumbs>,
+    gpu: Option<Result<Rc<unipeek::Gpu>, String>>,
+    preview: Option<(ItemId, Entity<Preview>)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -223,6 +228,18 @@ impl LibraryView {
                 },
             ));
         }
+        let thumbs = cx.try_global::<ThumbDir>().map(|dir| dir.0.clone()).map(|dir| {
+            let (thumbs, mut finished) = Thumbs::new(dir);
+            cx.spawn(async move |this, cx| {
+                while futures::StreamExt::next(&mut finished).await.is_some() {
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+            thumbs
+        });
         let saved: ViewPrefs = prefs::get(VIEW_PREFS, cx).unwrap_or_default();
         let mut view = Self {
             store,
@@ -251,6 +268,9 @@ impl LibraryView {
             license_choice: 0,
             license_filter_open: false,
             license_item,
+            thumbs,
+            gpu: None,
+            preview: None,
             _subscriptions: subscriptions,
         };
         view.apply_locale(window, cx);
@@ -418,8 +438,51 @@ impl LibraryView {
             self.license_choice = 0;
             self.booth_status = None;
             self.booth_input.update(cx, |input, cx| input.set_value("", window, cx));
+            self.preview = None;
         }
         self.selected = id;
+        cx.notify();
+    }
+}
+
+impl LibraryView {
+    /// The 3D thumbnail to show when the item has no cover image, queued the first time a card asks.
+    pub(crate) fn thumbnail(&self, library: &Snapshot, id: ItemId) -> Option<PathBuf> {
+        if library.cover_path(id).is_some() {
+            return None;
+        }
+        let source = crate::previews::source_of(library, id)?;
+        match self.thumbs.as_ref()?.request(&source) {
+            Thumb::Done { path, .. } => path,
+            Thumb::Queued => None,
+        }
+    }
+
+    pub(crate) fn thumb_state(&self, library: &Snapshot, id: ItemId) -> Option<Thumb> {
+        let source = crate::previews::source_of(library, id)?;
+        self.thumbs.as_ref()?.get(&source)
+    }
+
+    pub(crate) fn preview_of(&self, id: ItemId) -> Option<&Entity<Preview>> {
+        self.preview.as_ref().filter(|(shown, _)| *shown == id).map(|(_, preview)| preview)
+    }
+
+    pub(crate) fn toggle_preview(&mut self, id: ItemId, cx: &mut Context<Self>) {
+        if self.preview_of(id).is_some() {
+            self.preview = None;
+            cx.notify();
+            return;
+        }
+        let Some(source) = self.store.read(cx).snapshot().and_then(|library| crate::previews::source_of(library, id))
+        else {
+            return;
+        };
+        let gpu = self
+            .gpu
+            .get_or_insert_with(|| unipeek::Gpu::headless().map(Rc::new).map_err(|error| error.to_string()))
+            .clone();
+        let preview = cx.new(|_| Preview::new(gpu.as_deref().map_err(Clone::clone), &source));
+        self.preview = Some((id, preview));
         cx.notify();
     }
 }

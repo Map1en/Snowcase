@@ -1,4 +1,6 @@
 
+use std::path::PathBuf;
+
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -73,7 +75,8 @@ pub(crate) fn placeholder_seed(library: &Snapshot, id: ItemId) -> String {
     shop.or_else(|| library.item(id).map(|item| item.title.clone())).unwrap_or_default()
 }
 
-pub(crate) fn cover(library: &Snapshot, id: ItemId, height: Pixels, theme: &Theme) -> Div {
+/// The item's cover image, else its 3D thumbnail, else a coloured placeholder with its initials.
+pub(crate) fn cover(library: &Snapshot, id: ItemId, height: Pixels, thumb: Option<PathBuf>, theme: &Theme) -> Div {
     let frame = div()
         .relative()
         .w_full()
@@ -83,6 +86,9 @@ pub(crate) fn cover(library: &Snapshot, id: ItemId, height: Pixels, theme: &Them
         .overflow_hidden();
     if let Some(path) = library.cover_path(id) {
         return frame.bg(theme.muted).child(img(path).size_full().object_fit(ObjectFit::Cover));
+    }
+    if let Some(path) = thumb {
+        return frame.bg(theme.muted).child(img(path).size_full().object_fit(ObjectFit::Contain));
     }
     let title = library.item(id).map(|item| initials(&item.title)).unwrap_or_default();
     let extension = library.main_extension(id);

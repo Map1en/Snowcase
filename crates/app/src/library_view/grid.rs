@@ -202,7 +202,7 @@ impl LibraryView {
             .child(
                 div()
                     .relative()
-                    .child(cover(library, id, px(150.), theme))
+                    .child(cover(library, id, px(150.), self.thumbnail(library, id), theme))
                     .when(library.booth_page(id).is_none(), |this| {
                         this.child(
                             div()

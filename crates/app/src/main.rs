@@ -5,6 +5,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 mod i18n;
 mod library_store;
 mod library_view;
+mod previews;
 mod shell;
 mod utils;
 
@@ -15,6 +16,7 @@ use snowcase_core::library::Library;
 use crate::shell::Shell;
 
 fn main() {
+    previews::run_worker_if_asked();
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     let library_dir = if smoke {
         std::env::temp_dir().join("snowcase-smoke")
@@ -37,6 +39,9 @@ fn main() {
             gpui_kit::init(cx);
             i18n::set_locale(i18n::system_locale(), cx);
             utils::prefs::init(prefs_path, cx);
+            if !smoke {
+                cx.set_global(previews::ThumbDir(library_dir.join("thumbs")));
+            }
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();

@@ -7033,11 +7033,14 @@ dependencies = [
 name = "snowcase"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "futures",
  "gpui-kit",
+ "image",
  "rust-i18n",
  "serde",
  "serde_json",
+ "smallvec",
  "snowcase-booth",
  "snowcase-core",
  "snowcase-testing",
