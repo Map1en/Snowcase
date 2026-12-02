@@ -1,3 +1,12 @@
 {
-   "signedContributors": []
+  "signedContributors": [
+    {
+      "name": "vivi-shiki",
+      "id": 70496895,
+      "comment_id": 7349966059,
+      "created_at": "2026-12-02T15:13:45Z",
+      "repoId": 1456036964,
+      "pullRequestNo": 2
+    }
+  ]
 }
