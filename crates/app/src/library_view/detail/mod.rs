@@ -18,6 +18,7 @@ use snowcase_core::snapshot::{Snapshot, item_node};
 use snowcase_core::{BlobId, FacetKey, ItemId, LocationState};
 
 use crate::i18n::tr;
+use crate::previews::{Preview, Thumb};
 use crate::library_view::*;
 use crate::library_view::widgets::*;
 
@@ -66,8 +67,21 @@ impl LibraryView {
                     .tooltip(tr!(cx, "action.close"))
                     .on_click(cx.listener(|this, _, window, cx| this.select(None, window, cx))),
             );
+        let previewable = crate::previews::source_of(library, id).is_some();
+        let previewing = self.preview_of(id).is_some();
         let actions = h_flex()
             .gap_2()
+            .when(previewable, |this| {
+                this.child(
+                    Button::new("toggle-preview")
+                        .outline()
+                        .small()
+                        .icon(IconName::Eye)
+                        .label(tr!(cx, if previewing { "preview.close" } else { "preview.open" }))
+                        .selected(previewing)
+                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_preview(id, cx))),
+                )
+            })
             .children(main_path.map(|path| {
                 Button::new("reveal-main")
                     .outline()
@@ -90,7 +104,11 @@ impl LibraryView {
             .p_4()
             .border_b_1()
             .border_color(theme.border)
-            .child(cover(library, id, px(180.), theme))
+            .child(match self.preview_of(id) {
+                Some(preview) => self.render_preview(preview, cx).into_any_element(),
+                None => cover(library, id, px(180.), self.thumbnail(library, id), theme).into_any_element(),
+            })
+            .children(self.render_thumb_state(id, library, cx))
             .child(title)
             .child(actions)
             .children(self.render_booth_link(id, library, cx));
@@ -118,6 +136,61 @@ impl LibraryView {
                 .child(header)
                 .child(body)
                 .into_any_element(),
+        )
+    }
+
+    fn render_preview(&self, preview: &Entity<Preview>, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let views: [(&'static str, &'static str, Option<unipeek::View>); 5] = [
+            ("preview-reset", "preview.reset", None),
+            ("preview-front", "preview.front", Some(unipeek::View::Front)),
+            ("preview-side", "preview.side", Some(unipeek::View::Side)),
+            ("preview-back", "preview.back", Some(unipeek::View::Back)),
+            ("preview-3q", "preview.three_quarter", Some(unipeek::View::ThreeQuarter)),
+        ];
+        let buttons = h_flex().gap_1().flex_wrap().children(views.into_iter().map(|(id, label, view)| {
+            let preview = preview.clone();
+            Button::new(id)
+                .ghost()
+                .compact()
+                .small()
+                .label(tr!(cx, label))
+                .on_click(move |_, _, cx| preview.update(cx, |preview, cx| preview.set_view(view, cx)))
+        }));
+        let summary = preview.read(cx).summary();
+        v_flex()
+            .gap_1()
+            .child(
+                div()
+                    .w_full()
+                    .h(px(DETAIL_WIDTH - 32.))
+                    .rounded_md()
+                    .overflow_hidden()
+                    .child(preview.clone()),
+            )
+            .child(buttons)
+            .children(summary.map(|summary| {
+                div().id("preview-summary").test_support().text_xs().text_color(theme.muted_foreground).child(summary)
+            }))
+    }
+
+    fn render_thumb_state(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Option<Div> {
+        let theme = cx.theme();
+        let text = match self.thumb_state(library, id)? {
+            Thumb::Queued => tr!(cx, "thumb.rendering").to_string(),
+            Thumb::Done { status, reasons, error, .. } => {
+                let detail = error.or_else(|| (!reasons.is_empty()).then(|| reasons.join(", ")));
+                match detail {
+                    Some(detail) => format!("{status} · {detail}"),
+                    None => status,
+                }
+            }
+        };
+        Some(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(format!("{}: {text}", tr!(cx, "thumb.label"))),
         )
     }
 
