@@ -1,4 +1,3 @@
-
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::select::Select;
@@ -12,21 +11,57 @@ use crate::library_view::*;
 impl LibraryView {
     pub(crate) fn render_top_bar(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
+        let active = self.active_filters();
         let select = |field: FilterField, id: &'static str, label: SharedString| {
             self.selects
                 .iter()
                 .find(|(candidate, _)| *candidate == field)
                 .map(|(_, state)| {
                     div()
-                        .w(px(150.))
+                        .w(px(170.))
                         .flex_shrink_0()
                         .child(Select::new(state).id(id).placeholder(label).cleanable(true).small())
                 })
         };
+        let count = active.len() + self.filter.license.len();
+        let filter_label = if count == 0 {
+            tr!(cx, "filter.more")
+        } else {
+            format!("{} · {count}", tr!(cx, "filter.more")).into()
+        };
+        let chips = active.into_iter().map(|(field, value)| {
+            let (key, id) = match field {
+                FilterField::Category => ("filter.category", "active-filter-category"),
+                FilterField::Target => ("filter.target", "active-filter-target"),
+                FilterField::Shop => ("filter.shop", "active-filter-shop"),
+                FilterField::Tag => ("item.tags", "active-filter-tag"),
+            };
+            let shown = match field {
+                FilterField::Tag => self
+                    .store
+                    .read(cx)
+                    .snapshot()
+                    .and_then(|library| {
+                        library
+                            .tag_counts()
+                            .into_iter()
+                            .find(|(tag, _)| tag.id.0.to_string() == value)
+                            .map(|(tag, _)| format!("#{}", tag.name))
+                    })
+                    .unwrap_or(value),
+                _ => value,
+            };
+            Button::new(id)
+                .compact()
+                .small()
+                .primary()
+                .label(format!("{}: {shown}  ×", tr!(cx, key)))
+                .tooltip(tr!(cx, "action.remove"))
+                .on_click(cx.listener(move |this, _, window, cx| this.clear_filter(field, window, cx)))
+        });
         let main = h_flex()
             .gap_2()
             .items_center()
-            .flex_wrap()
             .px_4()
             .py_2()
             .child(
@@ -45,22 +80,22 @@ impl LibraryView {
                 div()
                     .flex_1()
                     .min_w(px(240.))
+                    .max_w(px(640.))
                     .child(Input::new(&self.search).id("search").cleanable(true)),
             )
-            .children(select(FilterField::Category, "filter-category", tr!(cx, "filter.category")))
-            .children(select(FilterField::Target, "filter-target", tr!(cx, "filter.target")))
-            .children(select(FilterField::Shop, "filter-shop", tr!(cx, "filter.shop")))
             .child(
                 Button::new("more-filters")
                     .outline()
                     .small()
-                    .label(tr!(cx, "filter.more"))
+                    .icon(IconName::ChevronDown)
+                    .label(filter_label)
                     .selected(self.more_filters)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.more_filters = !this.more_filters;
                         cx.notify();
                     })),
-            );
+            )
+            .child(h_flex().flex_1().min_w_0().gap_1().overflow_hidden().children(chips).children(self.license_chips(cx)));
         v_flex()
             .border_b_1()
             .border_color(theme.border)
@@ -70,11 +105,27 @@ impl LibraryView {
                     h_flex()
                         .id("more-filter-row")
                         .test_support()
+                        .flex_wrap()
                         .gap_2()
                         .px_4()
                         .pb_2()
-                        .children(select(FilterField::Tag, "filter-tag", tr!(cx, "item.tags"))),
+                        .children(select(FilterField::Category, "filter-category", tr!(cx, "filter.category")))
+                        .children(select(FilterField::Target, "filter-target", tr!(cx, "filter.target")))
+                        .children(select(FilterField::Shop, "filter-shop", tr!(cx, "filter.shop")))
+                        .children(select(FilterField::Tag, "filter-tag", tr!(cx, "item.tags")))
+                        .child(
+                            Button::new("license-filter-toggle")
+                                .ghost()
+                                .small()
+                                .label(tr!(cx, "license.label"))
+                                .selected(self.license_filter_open)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.license_filter_open = !this.license_filter_open;
+                                    cx.notify();
+                                })),
+                        ),
                 )
+                .when(self.license_filter_open, |this| this.child(self.render_license_filter(cx)))
             })
     }
 }

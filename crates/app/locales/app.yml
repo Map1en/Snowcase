@@ -30,17 +30,17 @@ scope.all:
   ja: すべて
   ko: 전체
 folder.new:
-  en: New folder
-  zh-CN: 新建文件夹
-  zh-TW: 新增資料夾
-  ja: 新しいフォルダー
-  ko: 새 폴더
+  en: New collection
+  zh-CN: 新建收藏夹
+  zh-TW: 新增收藏夾
+  ja: 新しいコレクション
+  ko: 새 컬렉션
 folder.new_name:
-  en: New folder %{n}
-  zh-CN: 新建文件夹 %{n}
-  zh-TW: 新資料夾 %{n}
-  ja: 新しいフォルダー %{n}
-  ko: 새 폴더 %{n}
+  en: New collection %{n}
+  zh-CN: 新建收藏夹 %{n}
+  zh-TW: 新收藏夾 %{n}
+  ja: 新しいコレクション %{n}
+  ko: 새 컬렉션 %{n}
 search.placeholder:
   en: Search titles, tags and files
   zh-CN: 搜索标题、标签和文件
@@ -48,17 +48,17 @@ search.placeholder:
   ja: タイトル・タグ・ファイルを検索
   ko: 제목, 태그, 파일 검색
 tag.placeholder:
-  en: Add a tag
-  zh-CN: 添加标签
-  zh-TW: 新增標籤
-  ja: タグを追加
-  ko: 태그 추가
+  en: + Tag
+  zh-CN: ＋ 标签
+  zh-TW: ＋ 標籤
+  ja: ＋ タグ
+  ko: ＋ 태그
 folder.placeholder:
-  en: Add to a folder
-  zh-CN: 添加到文件夹
-  zh-TW: 加入資料夾
-  ja: フォルダーに追加
-  ko: 폴더에 추가
+  en: + Collection
+  zh-CN: ＋ 加入收藏夹
+  zh-TW: ＋ 加入收藏夾
+  ja: ＋ コレクション
+  ko: ＋ 컬렉션
 sort.newest:
   en: Newest
   zh-CN: 最新
@@ -79,8 +79,8 @@ action.remove:
   ko: 제거
 status.count:
   en: "%{shown} of %{total} items"
-  zh-CN: 共 %{total} 项，显示 %{shown} 项
-  zh-TW: 共 %{total} 項，顯示 %{shown} 項
+  zh-CN: 共 %{total} 项 · 显示 %{shown} 项
+  zh-TW: 共 %{total} 項 · 顯示 %{shown} 項
   ja: "%{total} 件中 %{shown} 件"
   ko: 전체 %{total}개 중 %{shown}개
 status.adding:
@@ -102,11 +102,11 @@ empty.no_library:
   ja: Snowcase でライブラリを開けませんでした
   ko: Snowcase에서 라이브러리를 열 수 없습니다
 empty.library:
-  en: Add a library folder on the left, or drop files here
-  zh-CN: 在左边添加库文件夹，或者把文件拖到这里
-  zh-TW: 在左邊新增庫資料夾，或把檔案拖曳到這裡
-  ja: 左でライブラリフォルダーを追加するか、ここにファイルをドロップしてください
-  ko: 왼쪽에서 라이브러리 폴더를 추가하거나 파일을 여기에 끌어다 놓으세요
+  en: Add a source folder on the left, or drop files here
+  zh-CN: 在左边添加来源目录，或者把文件拖到这里
+  zh-TW: 在左邊新增來源目錄，或把檔案拖曳到這裡
+  ja: 左でソースフォルダーを追加するか、ここにファイルをドロップしてください
+  ko: 왼쪽에서 소스 폴더를 추가하거나 파일을 여기에 끌어다 놓으세요
 empty.no_results:
   en: Nothing matches this filter
   zh-CN: 没有符合筛选条件的项目
@@ -120,11 +120,11 @@ item.tags:
   ja: タグ
   ko: 태그
 item.folders:
-  en: Folders
-  zh-CN: 文件夹
-  zh-TW: 資料夾
-  ja: フォルダー
-  ko: 폴더
+  en: Collections
+  zh-CN: 收藏夹
+  zh-TW: 收藏夾
+  ja: コレクション
+  ko: 컬렉션
 item.files:
   en: Files
   zh-CN: 文件
@@ -204,11 +204,11 @@ filter.shop:
   ja: ショップ
   ko: 상점
 filter.more:
-  en: More filters
-  zh-CN: ＋筛选
-  zh-TW: ＋篩選
-  ja: ＋絞り込み
-  ko: ＋필터
+  en: Filter
+  zh-CN: 筛选
+  zh-TW: 篩選
+  ja: 絞り込み
+  ko: 필터
 nav.toggle:
   en: Show or hide the sidebar
   zh-CN: 收起或展开侧栏
@@ -216,17 +216,17 @@ nav.toggle:
   ja: サイドバーの表示を切り替え
   ko: 사이드바 표시 전환
 root.title:
-  en: Library folders
-  zh-CN: 库文件夹
-  zh-TW: 庫資料夾
-  ja: ライブラリフォルダー
-  ko: 라이브러리 폴더
+  en: Source folders
+  zh-CN: 来源目录
+  zh-TW: 來源目錄
+  ja: ソースフォルダー
+  ko: 소스 폴더
 root.add:
-  en: Add library folder
-  zh-CN: 添加库文件夹
-  zh-TW: 新增庫資料夾
-  ja: ライブラリフォルダーを追加
-  ko: 라이브러리 폴더 추가
+  en: Add source folder
+  zh-CN: 添加来源目录
+  zh-TW: 新增來源目錄
+  ja: ソースフォルダーを追加
+  ko: 소스 폴더 추가
 status.background:
   en: Organizing files %{done} / %{total}
   zh-CN: 整理文件 %{done} / %{total}
@@ -234,11 +234,11 @@ status.background:
   ja: ファイルを整理中 %{done} / %{total}
   ko: 파일 정리 중 %{done} / %{total}
 status.packages:
-  en: Reading packages %{done} / %{total}
-  zh-CN: 探查包 %{done} / %{total}
-  zh-TW: 讀取套件 %{done} / %{total}
-  ja: パッケージを読み取り中 %{done} / %{total}
-  ko: 패키지 읽는 중 %{done} / %{total}
+  en: Reading details %{done} / %{total}
+  zh-CN: 详细读取 %{done} / %{total}
+  zh-TW: 詳細讀取 %{done} / %{total}
+  ja: 詳細を読み取り中 %{done} / %{total}
+  ko: 세부 정보 읽는 중 %{done} / %{total}
 status.paused:
   en: paused
   zh-CN: 已暂停
@@ -275,12 +275,6 @@ item.attributes:
   zh-TW: 屬性
   ja: 属性
   ko: 속성
-item.attributes_hint:
-  en: recognized automatically, editable
-  zh-CN: 自动识别，可改
-  zh-TW: 自動識別，可修改
-  ja: 自動認識・変更可
-  ko: 자동 인식, 수정 가능
 item.no_attributes:
   en: Nothing recognized yet
   zh-CN: 还没有识别出属性
@@ -293,12 +287,6 @@ item.my_tags:
   zh-TW: 我的標籤
   ja: マイタグ
   ko: 내 태그
-item.no_tags:
-  en: No tags yet
-  zh-CN: 还没有标签
-  zh-TW: 還沒有標籤
-  ja: タグはまだありません
-  ko: 아직 태그가 없습니다
 tag.similar:
   en: Similar tags exist, use one?
   zh-CN: 已有相近的标签，用它吗：
@@ -384,17 +372,17 @@ action.merge_here:
   ja: ここに統合
   ko: 여기로 합치기
 root.rescan:
-  en: Scan library folders now
-  zh-CN: 立即扫描库文件夹
-  zh-TW: 立即掃描庫資料夾
-  ja: ライブラリフォルダーを今すぐスキャン
-  ko: 라이브러리 폴더 지금 스캔
+  en: Scan source folders now
+  zh-CN: 立即扫描来源目录
+  zh-TW: 立即掃描來源目錄
+  ja: ソースフォルダーを今すぐスキャン
+  ko: 소스 폴더 지금 스캔
 status.scanning:
-  en: Scanning library folders…
-  zh-CN: 正在扫描库文件夹…
-  zh-TW: 正在掃描庫資料夾…
-  ja: ライブラリフォルダーをスキャン中…
-  ko: 라이브러리 폴더 스캔 중…
+  en: Scanning source folders…
+  zh-CN: 正在扫描来源目录…
+  zh-TW: 正在掃描來源目錄…
+  ja: ソースフォルダーをスキャン中…
+  ko: 소스 폴더 스캔 중…
 hit.package:
   en: "Match: %{name} (in %{package})"
   zh-CN: 命中：%{name}（在 %{package} 里）
@@ -408,11 +396,11 @@ tree.more:
   ja: ほか %{count} 件
   ko: "%{count}개 더"
 root.remove:
-  en: Remove library folder
-  zh-CN: 移除库文件夹
-  zh-TW: 移除庫資料夾
-  ja: ライブラリフォルダーを外す
-  ko: 라이브러리 폴더 제거
+  en: Remove source folder
+  zh-CN: 移除来源目录
+  zh-TW: 移除來源目錄
+  ja: ソースフォルダーを外す
+  ko: 소스 폴더 제거
 root.remove_confirm:
   en: "Remove %{path} from the library?"
   zh-CN: 把 %{path} 从资料库里移除吗？
@@ -425,12 +413,6 @@ root.remove_detail:
   zh-TW: 只在這個資料夾裡的 %{count} 個商品會被移除，它們的標籤和備註也會一起刪掉。磁碟上的檔案不動。
   ja: このフォルダーにしかない %{count} 個の商品が、タグやメモと一緒にライブラリから消えます。ディスク上のファイルはそのままです。
   ko: 이 폴더에만 있는 상품 %{count}개가 태그와 메모와 함께 제거됩니다. 디스크의 파일은 그대로입니다.
-booth.title:
-  en: BOOTH
-  zh-CN: BOOTH
-  zh-TW: BOOTH
-  ja: BOOTH
-  ko: BOOTH
 booth.placeholder:
   en: Paste a BOOTH item link, then Enter
   zh-CN: 粘贴 BOOTH 商品链接，回车
@@ -455,3 +437,477 @@ booth.not_a_link:
   zh-TW: 這不是 BOOTH 商品連結
   ja: BOOTH の商品リンクではありません
   ko: BOOTH 상품 링크가 아닙니다
+scope.unlinked:
+  en: Not linked to BOOTH
+  zh-CN: 未关联 BOOTH
+  zh-TW: 未關聯 BOOTH
+  ja: BOOTH 未リンク
+  ko: BOOTH 미연결
+facet.part:
+  en: Part
+  zh-CN: 部件
+  zh-TW: 部件
+  ja: パーツ
+  ko: 파츠
+facet.color:
+  en: Color
+  zh-CN: 颜色
+  zh-TW: 顏色
+  ja: カラー
+  ko: 색상
+facet.version:
+  en: Version
+  zh-CN: 版本
+  zh-TW: 版本
+  ja: バージョン
+  ko: 버전
+facet.role:
+  en: Role
+  zh-CN: 用途
+  zh-TW: 用途
+  ja: 用途
+  ko: 용도
+sort.direction:
+  en: Reverse the order
+  zh-CN: 切换升降序
+  zh-TW: 切換升降序
+  ja: 並び順を反転
+  ko: 정렬 순서 반전
+view.grid:
+  en: Grid
+  zh-CN: 网格
+  zh-TW: 網格
+  ja: グリッド
+  ko: 그리드
+view.list:
+  en: List
+  zh-CN: 列表
+  zh-TW: 列表
+  ja: リスト
+  ko: 목록
+booth.unlinked:
+  en: Not linked to BOOTH yet. Linking fetches the cover, the item name and the shop.
+  zh-CN: 还没有关联 BOOTH 商品，关联后会获取封面、商品名和店铺。
+  zh-TW: 還沒有關聯 BOOTH 商品，關聯後會取得封面、商品名和店鋪。
+  ja: BOOTH の商品とまだリンクしていません。リンクするとカバー・商品名・ショップを取得します。
+  ko: 아직 BOOTH 상품과 연결되지 않았습니다. 연결하면 커버, 상품명, 상점을 가져옵니다.
+booth.linked:
+  en: Linked
+  zh-CN: 已关联
+  zh-TW: 已關聯
+  ja: リンク済み
+  ko: 연결됨
+item.type:
+  en: Type
+  zh-CN: 类型
+  zh-TW: 類型
+  ja: 種類
+  ko: 유형
+license.label:
+  en: "License"
+  zh-CN: "规约"
+  zh-TW: "規約"
+  ja: "規約"
+  ko: "규약"
+license.self_free:
+  en: "No limits for your own use"
+  zh-CN: "自用无限制"
+  zh-TW: "自用無限制"
+  ja: "自分用は制限なし"
+  ko: "본인 이용 제한 없음"
+license.limit:
+  en: "%{item}: %{answer}"
+  zh-CN: "%{item}：%{answer}"
+  zh-TW: "%{item}：%{answer}"
+  ja: "%{item}：%{answer}"
+  ko: "%{item}: %{answer}"
+license.notes_mark:
+  en: "Has notes"
+  zh-CN: "有特记"
+  zh-TW: "有特記"
+  ja: "特記あり"
+  ko: "특기 사항 있음"
+license.multiple_mark:
+  en: "Several"
+  zh-CN: "多份"
+  zh-TW: "多份"
+  ja: "複数"
+  ko: "여러 개"
+license.notes:
+  en: "Special notes (override all other terms)"
+  zh-CN: "特記事項（优先于其他所有条）"
+  zh-TW: "特記事項（優先於其他所有條）"
+  ja: "特記事項（他のすべての条件に優先）"
+  ko: "특기 사항(다른 모든 조건보다 우선)"
+license.open:
+  en: "Open license"
+  zh-CN: "打开规约原文"
+  zh-TW: "開啟規約原文"
+  ja: "規約を開く"
+  ko: "규약 열기"
+license.disclaimer:
+  en: "Summary only. The Japanese license text governs. Outfits also follow their base avatar's license."
+  zh-CN: "摘要仅供参考，以规约原文（日文）为准；衣装另需遵守素体的规约。"
+  zh-TW: "摘要僅供參考，以規約原文（日文）為準；服裝另需遵守素體的規約。"
+  ja: "要約は参考です。規約本文（日本語）が優先されます。衣装は素体の規約にも従います。"
+  ko: "요약은 참고용이며 규약 원문(일본어)이 우선합니다. 의상은 소체의 규약도 따릅니다."
+vn3.section.0:
+  en: "Who may use"
+  zh-CN: "利用主体"
+  zh-TW: "利用主體"
+  ja: "利用主体"
+  ko: "이용 주체"
+vn3.section.1:
+  en: "Uploading to online services"
+  zh-CN: "上传到在线服务"
+  zh-TW: "上傳到線上服務"
+  ja: "オンラインサービスへのアップロード"
+  ko: "온라인 서비스 업로드"
+vn3.section.2:
+  en: "Sensitive content"
+  zh-CN: "敏感表现"
+  zh-TW: "敏感表現"
+  ja: "センシティブな表現"
+  ko: "민감한 표현"
+vn3.section.3:
+  en: "Editing"
+  zh-CN: "加工"
+  zh-TW: "加工"
+  ja: "加工"
+  ko: "가공"
+vn3.section.4:
+  en: "Redistribution"
+  zh-CN: "再配布与配布"
+  zh-TW: "再配布與配布"
+  ja: "再配布・配布"
+  ko: "재배포·배포"
+vn3.section.5:
+  en: "Media and products"
+  zh-CN: "用于媒体与产品"
+  zh-TW: "用於媒體與產品"
+  ja: "メディア・プロダクトへの利用"
+  ko: "미디어·제품 이용"
+vn3.section.6:
+  en: "Derivative creations"
+  zh-CN: "二次创作"
+  zh-TW: "二次創作"
+  ja: "二次創作"
+  ko: "2차 창작"
+vn3.section.7:
+  en: "Other"
+  zh-CN: "其他"
+  zh-TW: "其他"
+  ja: "その他"
+  ko: "기타"
+vn3.item.a:
+  en: "Personal use"
+  zh-CN: "个人使用"
+  zh-TW: "個人使用"
+  ja: "個人による利用"
+  ko: "개인 이용"
+vn3.item.b:
+  en: "Use by companies"
+  zh-CN: "法人使用"
+  zh-TW: "法人使用"
+  ja: "法人による利用"
+  ko: "법인 이용"
+vn3.item.c:
+  en: "Upload to social platforms"
+  zh-CN: "上传到社交平台"
+  zh-TW: "上傳到社群平台"
+  ja: "ソーシャルプラットフォームへのアップロード"
+  ko: "소셜 플랫폼 업로드"
+vn3.item.d:
+  en: "Upload to online games"
+  zh-CN: "上传到网络游戏平台"
+  zh-TW: "上傳到線上遊戲平台"
+  ja: "オンラインゲームへのアップロード"
+  ko: "온라인 게임 업로드"
+vn3.item.e:
+  en: "Upload for others to use"
+  zh-CN: "上传给他人使用"
+  zh-TW: "上傳給他人使用"
+  ja: "第三者が利用できる状態でのアップロード"
+  ko: "타인이 이용 가능한 업로드"
+vn3.item.f:
+  en: "Sexual content"
+  zh-CN: "性表现"
+  zh-TW: "性表現"
+  ja: "性的表現への利用"
+  ko: "성적 표현"
+vn3.item.g:
+  en: "Violent content"
+  zh-CN: "暴力表现"
+  zh-TW: "暴力表現"
+  ja: "暴力的表現への利用"
+  ko: "폭력적 표현"
+vn3.item.h:
+  en: "Political or religious use"
+  zh-CN: "政治、宗教活动"
+  zh-TW: "政治、宗教活動"
+  ja: "政治・宗教活動への利用"
+  ko: "정치·종교 활동"
+vn3.item.i:
+  en: "Adjusting"
+  zh-CN: "调整"
+  zh-TW: "調整"
+  ja: "調整"
+  ko: "조정"
+vn3.item.j:
+  en: "Modifying"
+  zh-CN: "改模"
+  zh-TW: "改模"
+  ja: "改変"
+  ko: "개변"
+vn3.item.k:
+  en: "Use on other models"
+  zh-CN: "用于改其他模型"
+  zh-TW: "用於改其他模型"
+  ja: "他のモデルへの利用"
+  ko: "다른 모델에 이용"
+vn3.item.l:
+  en: "Commissioning edits"
+  zh-CN: "委托他人调整或改模"
+  zh-TW: "委託他人調整或改模"
+  ja: "調整・改変の委託"
+  ko: "조정·개변 위탁"
+vn3.item.m:
+  en: "Redistributing unmodified"
+  zh-CN: "原样再配布"
+  zh-TW: "原樣再配布"
+  ja: "未改変での再配布"
+  ko: "미개변 재배포"
+vn3.item.n:
+  en: "Distributing modified"
+  zh-CN: "改模后配布"
+  zh-TW: "改模後配布"
+  ja: "改変したデータの配布"
+  ko: "개변 데이터 배포"
+vn3.item.o:
+  en: "Video and streaming"
+  zh-CN: "视频、直播"
+  zh-TW: "影片、直播"
+  ja: "映像・配信・放送への利用"
+  ko: "영상·방송"
+vn3.item.p:
+  en: "Publications"
+  zh-CN: "出版物"
+  zh-TW: "出版物"
+  ja: "出版物への利用"
+  ko: "출판물"
+vn3.item.q:
+  en: "Merchandise"
+  zh-CN: "周边"
+  zh-TW: "周邊"
+  ja: "グッズへの利用"
+  ko: "굿즈"
+vn3.item.r:
+  en: "Embedding in software"
+  zh-CN: "嵌入软件"
+  zh-TW: "嵌入軟體"
+  ja: "ソフトウェアへの組み込み"
+  ko: "소프트웨어 탑재"
+vn3.item.s:
+  en: "New data from its mesh or weights"
+  zh-CN: "借用网格、权重做新数据"
+  zh-TW: "借用網格、權重做新資料"
+  ja: "メッシュ・ウェイトを利用した新データ"
+  ko: "메시·웨이트 이용 새 데이터"
+vn3.item.t:
+  en: "New data made to its spec"
+  zh-CN: "按规格新做"
+  zh-TW: "按規格新做"
+  ja: "規格に準拠した新データ"
+  ko: "규격 준수 새 데이터"
+vn3.item.u:
+  en: "Derivative works"
+  zh-CN: "二次创作"
+  zh-TW: "二次創作"
+  ja: "二次創作"
+  ko: "2차 창작"
+vn3.item.v:
+  en: "Credit"
+  zh-CN: "署名"
+  zh-TW: "署名"
+  ja: "クレジット表記"
+  ko: "크레딧 표기"
+vn3.item.w:
+  en: "Transferring rights"
+  zh-CN: "权利转让"
+  zh-TW: "權利轉讓"
+  ja: "権利義務の譲渡"
+  ko: "권리 양도"
+vn3.answer.Allow:
+  en: "Allowed"
+  zh-CN: "允许"
+  zh-TW: "允許"
+  ja: "許可"
+  ko: "허가"
+vn3.answer.Deny:
+  en: "Not allowed"
+  zh-CN: "不允许"
+  zh-TW: "不允許"
+  ja: "不許可"
+  ko: "불허"
+vn3.answer.AskOwner:
+  en: "Ask the rights holder"
+  zh-CN: "要问权利者"
+  zh-TW: "需詢問權利者"
+  ja: "権利者に問い合わせ"
+  ko: "권리자에게 문의"
+vn3.answer.NonCommercialOnly:
+  en: "Non-commercial only"
+  zh-CN: "仅限非营利"
+  zh-TW: "僅限非營利"
+  ja: "非営利のみ"
+  ko: "비영리만"
+vn3.answer.NonCommercialOrCostRecovery:
+  en: "Non-commercial or at cost"
+  zh-CN: "非营利或收回成本"
+  zh-TW: "非營利或回收成本"
+  ja: "非営利・非営利有償"
+  ko: "비영리·실비"
+vn3.answer.AnyPurpose:
+  en: "Commercial or not"
+  zh-CN: "营利、非营利都可"
+  zh-TW: "營利、非營利皆可"
+  ja: "営利・非営利問わず"
+  ko: "영리·비영리 무관"
+vn3.answer.PublicAllowed:
+  en: "Allowed, including Public"
+  zh-CN: "允许，含 Public"
+  zh-TW: "允許，含 Public"
+  ja: "許可（Public を含む）"
+  ko: "허가(Public 포함)"
+vn3.answer.LimitedAudience:
+  en: "Limited audience only (e.g. Private)"
+  zh-CN: "仅限定公开（如 Private）"
+  zh-TW: "僅限定公開（如 Private）"
+  ja: "対象を限定した公開のみ（Private など）"
+  ko: "한정 공개만(Private 등)"
+vn3.answer.AllowSegregated:
+  en: "Allowed, kept separate"
+  zh-CN: "允许，但要分区"
+  zh-TW: "允許，但要分區"
+  ja: "許可（棲み分けあり）"
+  ko: "허가(구분 필요)"
+vn3.answer.DenyExceptPrivate:
+  en: "Not allowed, except in private"
+  zh-CN: "不允许（私用除外）"
+  zh-TW: "不允許（私用除外）"
+  ja: "不許可（私的使用は除く）"
+  ko: "불허(사적 이용 제외)"
+vn3.answer.BetweenUsers:
+  en: "Between buyers only"
+  zh-CN: "仅限用户之间"
+  zh-TW: "僅限使用者之間"
+  ja: "ユーザー間のみ"
+  ko: "사용자 간만"
+vn3.answer.FreeOnly:
+  en: "Free only"
+  zh-CN: "仅限无偿"
+  zh-TW: "僅限無償"
+  ja: "無償のみ"
+  ko: "무상만"
+vn3.answer.BoundByTerms:
+  en: "If bound by these terms"
+  zh-CN: "须遵守本规约"
+  zh-TW: "須遵守本規約"
+  ja: "本規約に従わせる条件で"
+  ko: "본 규약 준수 조건"
+vn3.answer.FreeOnlyBoundByTerms:
+  en: "Free, bound by these terms"
+  zh-CN: "仅限无偿，须遵守本规约"
+  zh-TW: "僅限無償，須遵守本規約"
+  ja: "無償・本規約に従わせる条件で"
+  ko: "무상·본 규약 준수"
+vn3.answer.FreeOnlyBetweenUsers:
+  en: "Free, between buyers only"
+  zh-CN: "仅限无偿、用户之间"
+  zh-TW: "僅限無償、使用者之間"
+  ja: "無償・ユーザー間のみ"
+  ko: "무상·사용자 간만"
+vn3.answer.AllowIfDistinguishable:
+  en: "If clearly changed from the original"
+  zh-CN: "改到能看出与原版不同才允许"
+  zh-TW: "改到能看出與原版不同才允許"
+  ja: "オリジナルと異なると分かる改変なら許可"
+  ko: "원본과 구별될 정도로 개변 시 허가"
+vn3.answer.PrivateSelfOnly:
+  en: "Private, yourself only"
+  zh-CN: "仅限自己私用"
+  zh-TW: "僅限自己私用"
+  ja: "私的かつ本人のみ"
+  ko: "사적·본인만"
+vn3.answer.DistributeNonCommercial:
+  en: "May distribute non-commercially"
+  zh-CN: "可非营利配布"
+  zh-TW: "可非營利配布"
+  ja: "非営利での配布可"
+  ko: "비영리 배포 가능"
+vn3.answer.DistributeNonCommercialOrCostRecovery:
+  en: "May distribute non-commercially or at cost"
+  zh-CN: "可非营利或收回成本配布"
+  zh-TW: "可非營利或回收成本配布"
+  ja: "非営利・非営利有償での配布可"
+  ko: "비영리·실비 배포 가능"
+vn3.answer.DistributeAnyPurpose:
+  en: "May distribute for any purpose"
+  zh-CN: "营利、非营利都可配布"
+  zh-TW: "營利、非營利皆可配布"
+  ja: "営利・非営利問わず配布可"
+  ko: "영리·비영리 무관 배포 가능"
+vn3.answer.CreationDenied:
+  en: "May not create"
+  zh-CN: "不允许制作"
+  zh-TW: "不允許製作"
+  ja: "作成不可"
+  ko: "제작 불가"
+vn3.answer.DistributionDenied:
+  en: "May not distribute"
+  zh-CN: "不允许配布"
+  zh-TW: "不允許配布"
+  ja: "配布不可"
+  ko: "배포 불가"
+vn3.answer.NotApplicable:
+  en: "Does not apply to this data"
+  zh-CN: "不适用于此数据"
+  zh-TW: "不適用於此資料"
+  ja: "該当するデータではない"
+  ko: "해당 없음"
+vn3.answer.CreditRequired:
+  en: "Required"
+  zh-CN: "需要"
+  zh-TW: "需要"
+  ja: "必要"
+  ko: "필요"
+vn3.answer.CreditAppreciated:
+  en: "Not required, appreciated"
+  zh-CN: "不需要，有更好"
+  zh-TW: "不需要，有更好"
+  ja: "不要（あると嬉しい）"
+  ko: "불필요(있으면 좋음)"
+vn3.answer.CreditNotRequired:
+  en: "Not required"
+  zh-CN: "不需要"
+  zh-TW: "不需要"
+  ja: "不要"
+  ko: "불필요"
+vn3.answer.Unknown:
+  en: "Needs checking"
+  zh-CN: "需确认"
+  zh-TW: "需確認"
+  ja: "要確認"
+  ko: "확인 필요"
+license.unsure_mark:
+  en: "Needs checking"
+  zh-CN: "需确认"
+  zh-TW: "需確認"
+  ja: "要確認"
+  ko: "확인 필요"
+license.pick_item:
+  en: "Pick a term"
+  zh-CN: "选择条目"
+  zh-TW: "選擇條目"
+  ja: "項目を選ぶ"
+  ko: "항목 선택"

@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use gpui_kit::component::button::*;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -63,7 +64,22 @@ impl LibraryView {
                     .rounded_md()
                     .text_sm()
                     .when(highlighted, |this| this.bg(theme.warning.opacity(0.2)))
-                    .child(div().flex_1().min_w_0().truncate().child(name))
+                    .child(
+                        div()
+                            .id(("open-file", ix))
+                            .test_support()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(name)
+                            .when_some(present.clone(), |this, path| {
+                                let shown = path.clone();
+                                this.cursor_pointer()
+                                    .hover(|this| this.text_color(theme.primary))
+                                    .tooltip(move |window, cx| Tooltip::new(shown.clone()).build(window, cx))
+                                    .on_click(move |_, _, cx| cx.open_with_system(Path::new(&path)))
+                            }),
+                    )
                     .when(file.file.extracted_from_blob_id.is_some(), |this| {
                         this.child(badge(tr!(cx, "file.extracted"), theme))
                     })
@@ -90,11 +106,11 @@ impl LibraryView {
                 .into_iter()
                 .chain(library.packages_in(file.blob.id).into_iter().map(|(member, summary)| (Some(member), summary)));
             for (member, summary) in packages {
-                let text = package_label(member, summary, cx);
                 let package = (file.blob.id, member.unwrap_or_default().to_owned());
                 let node: TreeNode = (package.0, package.1.clone(), String::new());
                 let hit = hit_path.as_deref().filter(|path| summary.paths.iter().any(|own| own == path));
                 let open = self.open_nodes.contains(&node) || hit.is_some();
+                let text = format!("{} {}", if open { "▾" } else { "▸" }, package_label(member, summary, cx));
                 list = list.child(
                     div()
                         .id(("package", package_rows))
@@ -230,5 +246,5 @@ pub(crate) fn package_label(member: Option<&str>, summary: &PackageSummary, cx: 
             parts.extend(root.clone());
         }
     }
-    format!("└ {}", parts.join(" · "))
+    parts.join(" · ")
 }

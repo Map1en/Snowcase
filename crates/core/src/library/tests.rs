@@ -226,6 +226,26 @@ fn query_sorts_by_newest_name_or_size() {
         titles(&library.query(&Filter::default(), SortKey::Size)),
         ["Hair", "Gloves", "cover"]
     );
+    assert_eq!(
+        titles(&library.query(&Filter::default(), SortKey::Kind)),
+        ["cover", "Gloves", "Hair"]
+    );
+}
+
+#[test]
+fn query_sorts_items_without_a_shop_or_version_last_and_by_name() {
+    let (_dir, mut library) = sample();
+    let hair = id_of(&library, "Hair");
+    library.set_user_facets(&item_node(hair), FacetKey::Version, &values(&["2"])).unwrap();
+
+    assert_eq!(
+        titles(&library.query(&Filter::default(), SortKey::Version)),
+        ["Hair", "cover", "Gloves"]
+    );
+    assert_eq!(
+        titles(&library.query(&Filter::default(), SortKey::Shop)),
+        ["cover", "Gloves", "Hair"]
+    );
 }
 
 #[test]
@@ -472,8 +492,13 @@ fn linking_a_booth_page_sets_title_shop_link_and_a_stored_cover() {
         mime: "image/jpeg".into(),
     };
 
+    let unlinked = |library: &Library| library.query(&Filter::scope(Scope::Unlinked), SortKey::Name).iter().any(|item| item.id == gloves);
+    assert!(unlinked(&library));
+
     library.link_booth(gloves, &booth, Some(&picture)).unwrap();
     library.link_booth(gloves, &booth, Some(&picture)).unwrap();
+
+    assert!(!unlinked(&library), "a linked item leaves the unlinked view");
 
     assert_eq!(library.item(gloves).unwrap().title, "Gloves", "the title stays the user's");
     assert_eq!(library.facts(gloves).unwrap().shop.as_deref(), Some("Sample Shop"));

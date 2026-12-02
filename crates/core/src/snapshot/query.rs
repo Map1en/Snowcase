@@ -1,7 +1,7 @@
 
 use snowcase_store::{FacetKey, FolderId, Item, ItemFile, ItemId, RootId, Tag, TagId};
 
-use super::{Snapshot, shown_name};
+use super::{LicenseCondition, Snapshot, shown_name};
 use super::facts::tally;
 use crate::ingest::names::tag_key;
 
@@ -9,6 +9,7 @@ use crate::ingest::names::tag_key;
 pub enum Scope {
     #[default]
     All,
+    Unlinked,
     Folder(FolderId),
     Root(RootId),
 }
@@ -21,6 +22,7 @@ pub struct Filter {
     pub target: Option<String>,
     pub shop: Option<String>,
     pub tag: Option<TagId>,
+    pub license: Vec<LicenseCondition>,
 }
 
 impl Filter {
@@ -47,12 +49,16 @@ pub enum Hit {
     Attribute(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum SortKey {
     #[default]
     Added,
     Name,
+    Shop,
+    Version,
+    Kind,
     Size,
+    Booth,
 }
 
 impl Snapshot {
@@ -69,6 +75,20 @@ impl Snapshot {
             SortKey::Name => found.sort_by_key(|item| (item.title.to_lowercase(), item.id)),
             SortKey::Size => found.sort_by_key(|item| {
                 std::cmp::Reverse((self.facts.get(&item.id).map_or(0, |facts| facts.size), item.id))
+            }),
+            SortKey::Shop => found.sort_by_cached_key(|item| {
+                let shop = self.facts.get(&item.id).and_then(|facts| facts.shop.as_deref());
+                (missing_last(shop), item.title.to_lowercase(), item.id)
+            }),
+            SortKey::Version => found.sort_by_cached_key(|item| {
+                let version = self.facts.get(&item.id).and_then(|facts| facts.attribute(FacetKey::Version));
+                (missing_last(version), item.title.to_lowercase(), item.id)
+            }),
+            SortKey::Kind => found.sort_by_cached_key(|item| {
+                (missing_last(self.main_extension(item.id).as_deref()), item.title.to_lowercase(), item.id)
+            }),
+            SortKey::Booth => found.sort_by_cached_key(|item| {
+                (self.booth_page(item.id).is_some(), item.title.to_lowercase(), item.id)
             }),
         }
         found
@@ -88,6 +108,7 @@ impl Snapshot {
         };
         match scope {
             Scope::All => true,
+            Scope::Unlinked => self.booth_page(id).is_none(),
             Scope::Folder(folder) => facts.folders.contains(folder),
             Scope::Root(root) => facts.roots.contains(root),
         }
@@ -102,7 +123,8 @@ impl Snapshot {
             && wanted(FacetKey::Category, &filter.category)
             && wanted(FacetKey::Target, &filter.target)
             && filter.shop.as_ref().is_none_or(|shop| facts.shop.as_ref() == Some(shop))
-            && filter.tag.is_none_or(|tag| facts.all_tags.contains(&tag));
+            && filter.tag.is_none_or(|tag| facts.all_tags.contains(&tag))
+            && (filter.license.is_empty() || self.license_marks(item.id, &filter.license).is_some());
         fits && (needle.is_empty()
             || item.title.to_lowercase().contains(needle)
             || facts.shop.as_ref().is_some_and(|shop| shop.to_lowercase().contains(needle))
@@ -173,6 +195,11 @@ impl Snapshot {
             .max_by_key(|file| (file.extracted_from_blob_id.is_none(), size(file), std::cmp::Reverse(file.blob_id)))
     }
 
+    pub fn main_extension(&self, id: ItemId) -> Option<String> {
+        let name = shown_name(self.main_file(id)?);
+        name.rsplit_once('.').map(|(_, extension)| extension.to_uppercase())
+    }
+
     pub fn suggest_tags(&self, draft: &str) -> Vec<(&Tag, usize)> {
         let key = tag_key(draft);
         let mut tags: Vec<(&Tag, usize)> = self
@@ -201,4 +228,8 @@ impl Snapshot {
     pub fn shops(&self) -> Vec<(String, usize)> {
         tally(self.facts.values().filter_map(|facts| facts.shop.clone()))
     }
+}
+
+fn missing_last(value: Option<&str>) -> (bool, String) {
+    (value.is_none(), value.unwrap_or_default().to_lowercase())
 }

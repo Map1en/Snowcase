@@ -1,5 +1,6 @@
 mod detail;
 mod grid;
+mod license_filter;
 mod nav;
 mod status_bar;
 mod top_bar;
@@ -20,10 +21,30 @@ use snowcase_core::{FacetKey, ItemId, StoreError};
 
 use crate::i18n::{Locale, tr};
 use crate::library_store::{LibraryChanged, LibraryStore};
+use crate::utils::prefs;
 
-pub(crate) use detail::{BoothStatus, TreeNode};
+pub(crate) use detail::{BoothStatus, TreeNode, answer_label, item_label};
 
 pub(crate) const RESCAN_AFTER: Duration = Duration::from_secs(60);
+
+pub(crate) const VIEW_PREFS: &str = "library.view";
+
+pub(crate) const COLUMN_WIDTHS: [f32; 5] = [140., 70., 110., 80., 110.];
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub(crate) struct ViewPrefs {
+    list_view: bool,
+    sort: SortKey,
+    reversed: bool,
+    widths: [f32; 5],
+}
+
+impl Default for ViewPrefs {
+    fn default() -> Self {
+        Self { list_view: false, sort: SortKey::Added, reversed: false, widths: COLUMN_WIDTHS }
+    }
+}
 
 pub(crate) const TAG_SEPARATORS: [char; 3] = [',', '，', '、'];
 
@@ -59,6 +80,10 @@ pub struct LibraryView {
     store: Entity<LibraryStore>,
     filter: Filter,
     sort: SortKey,
+    reversed: bool,
+    list_view: bool,
+    widths: [f32; 5],
+    resize_origin: Option<(Pixels, f32)>,
     nav_open: bool,
     more_filters: bool,
     rows: Vec<ItemId>,
@@ -74,6 +99,10 @@ pub struct LibraryView {
     pending_imports: usize,
     last_failures: usize,
     open_nodes: HashSet<TreeNode>,
+    license_open: bool,
+    license_choice: usize,
+    license_filter_open: bool,
+    license_item: Choices,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -117,7 +146,9 @@ impl LibraryView {
                 .into_iter()
                 .map(|field| (field, cx.new(|cx| SelectState::new(Vec::new(), None, window, cx))))
                 .collect();
+        let license_item = cx.new(|cx| SelectState::new(license_filter::license_item_choices(cx), None, window, cx));
         let mut subscriptions = vec![
+            cx.subscribe_in(&license_item, window, |_, _, _: &SelectEvent<Vec<Choice>>, _, cx| cx.notify()),
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.subscribe_in(&store, window, |this, _, _: &LibraryChanged, window, cx| {
                 this.refresh_choices(window, cx);
@@ -192,10 +223,15 @@ impl LibraryView {
                 },
             ));
         }
+        let saved: ViewPrefs = prefs::get(VIEW_PREFS, cx).unwrap_or_default();
         let mut view = Self {
             store,
             filter: Filter::default(),
-            sort: SortKey::Added,
+            sort: saved.sort,
+            reversed: saved.reversed,
+            list_view: saved.list_view,
+            widths: saved.widths,
+            resize_origin: None,
             nav_open: true,
             more_filters: false,
             rows: Vec::new(),
@@ -211,6 +247,10 @@ impl LibraryView {
             pending_imports: 0,
             last_failures: 0,
             open_nodes: HashSet::new(),
+            license_open: false,
+            license_choice: 0,
+            license_filter_open: false,
+            license_item,
             _subscriptions: subscriptions,
         };
         view.apply_locale(window, cx);
@@ -232,6 +272,11 @@ impl LibraryView {
         }
     }
 
+    pub(crate) fn save_view(&self, cx: &mut App) {
+        let saved = ViewPrefs { list_view: self.list_view, sort: self.sort, reversed: self.reversed, widths: self.widths };
+        prefs::set(VIEW_PREFS, &saved, cx);
+    }
+
     pub(crate) fn set_filter(&mut self, field: FilterField, value: Option<String>) {
         match field {
             FilterField::Category => self.filter.category = value,
@@ -241,6 +286,26 @@ impl LibraryView {
                 self.filter.tag = value.and_then(|value| value.parse().ok()).map(snowcase_core::TagId);
             }
         }
+    }
+
+    pub(crate) fn clear_filter(&mut self, field: FilterField, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((_, select)) = self.selects.iter().find(|(candidate, _)| *candidate == field) {
+            select.update(cx, |select, cx| select.set_selected_index(None, window, cx));
+        }
+        self.set_filter(field, None);
+        self.refresh(cx);
+    }
+
+    pub(crate) fn active_filters(&self) -> Vec<(FilterField, String)> {
+        [
+            (FilterField::Category, self.filter.category.clone()),
+            (FilterField::Target, self.filter.target.clone()),
+            (FilterField::Shop, self.filter.shop.clone()),
+            (FilterField::Tag, self.filter.tag.map(|tag| tag.0.to_string())),
+        ]
+        .into_iter()
+        .filter_map(|(field, value)| Some((field, value?)))
+        .collect()
     }
 
     pub(crate) fn refresh_choices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -272,6 +337,8 @@ impl LibraryView {
                     .collect(),
             ),
         ];
+        let items = license_filter::license_item_choices(cx);
+        self.license_item.update(cx, |select, cx| select.set_items(items, window, cx));
         for (field, items) in choices {
             let Some((_, select)) = self.selects.iter().find(|(candidate, _)| *candidate == field) else {
                 continue;
@@ -303,6 +370,9 @@ impl LibraryView {
             .into_iter()
             .map(|item| item.id)
             .collect();
+        if self.reversed {
+            self.rows.reverse();
+        }
         self.selected = self.selected.filter(|id| library.item(*id).is_some());
         cx.notify();
     }
@@ -345,6 +415,7 @@ impl LibraryView {
         if self.selected != id {
             self.tag_input.update(cx, |input, cx| input.set_value("", window, cx));
             self.open_nodes.clear();
+            self.license_choice = 0;
             self.booth_status = None;
             self.booth_input.update(cx, |input, cx| input.set_value("", window, cx));
         }
