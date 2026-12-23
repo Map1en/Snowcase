@@ -71,6 +71,37 @@ pub fn packages(count: usize) -> tempfile::TempDir {
     assets
 }
 
+pub fn on_disk() -> (Fixture, tempfile::TempDir) {
+    use std::io::Write;
+    let assets = tempfile::tempdir().expect("create asset directory");
+    let write = |rel_path: &str, bytes: &[u8]| {
+        let path = assets.path().join(rel_path);
+        std::fs::create_dir_all(path.parent().expect("file folder")).expect("create file folder");
+        std::fs::write(path, bytes).expect("write file");
+    };
+    let zip = |rel_path: &str, member: &str, bytes: &[u8]| {
+        let path = assets.path().join(rel_path);
+        std::fs::create_dir_all(path.parent().expect("archive folder")).expect("create archive folder");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).expect("create archive"));
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        zip.start_file(member, options).expect("add archive member");
+        zip.write_all(bytes).expect("write archive member");
+        zip.finish().expect("finish archive");
+    };
+    zip("Outfits/Coat_v1.0.zip", "Coat/Coat.unitypackage", b"old coat");
+    write("Outfits/Coat_v1.0/Coat/Coat.unitypackage", b"old coat");
+    zip("Outfits/Coat_v1.1.zip", "Coat/Coat.unitypackage", b"new coat");
+    zip("Outfits/Knit.zip", "Knit/Knit.unitypackage", b"knit");
+    zip("Hair.zip", "Hair/Hair.unitypackage", b"hair");
+    write("Broken.rar", b"rar");
+    let mut fixture = empty();
+    fixture
+        .library
+        .scan_root(assets.path(), CodePage::Other)
+        .expect("scan fixture assets");
+    (fixture, assets)
+}
+
 pub fn scanned(count: usize) -> (Fixture, tempfile::TempDir) {
     let assets = packages(count);
     let mut fixture = empty();

@@ -1,4 +1,5 @@
 mod detail;
+mod disk;
 mod grid;
 mod license_filter;
 mod nav;
@@ -6,7 +7,7 @@ mod status_bar;
 mod top_bar;
 mod widgets;
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -28,6 +29,8 @@ pub(crate) use detail::{BoothStatus, TreeNode, answer_label, item_label};
 pub(crate) const RESCAN_AFTER: Duration = Duration::from_secs(60);
 
 pub(crate) const VIEW_PREFS: &str = "library.view";
+
+pub(crate) const DIR_PREFS: &str = "library.open_dirs";
 
 pub(crate) const COLUMN_WIDTHS: [f32; 5] = [140., 70., 110., 80., 110.];
 
@@ -99,6 +102,13 @@ pub struct LibraryView {
     pending_imports: usize,
     last_failures: usize,
     open_nodes: HashSet<TreeNode>,
+    open_dirs: BTreeSet<disk::DirKey>,
+    listings: HashMap<disk::DirKey, disk::Listing>,
+    loading_dirs: HashSet<disk::DirKey>,
+    disk: Option<disk::DirKey>,
+    disk_scroll: VirtualListScrollHandle,
+    disk_marks: Vec<snowcase_core::snapshot::DiskMarks>,
+    disk_selected: Option<usize>,
     license_open: bool,
     license_choice: usize,
     license_filter_open: bool,
@@ -128,7 +138,7 @@ impl Render for LibraryView {
                     .flex_1()
                     .min_h_0()
                     .children(nav)
-                    .child(self.render_main(store, cx))
+                    .child(if self.disk.is_some() { self.render_disk(cx) } else { self.render_main(store, cx) })
                     .children(detail),
             )
             .child(self.render_status(store, cx))
@@ -153,6 +163,8 @@ impl LibraryView {
             cx.subscribe_in(&store, window, |this, _, _: &LibraryChanged, window, cx| {
                 this.refresh_choices(window, cx);
                 this.refresh(cx);
+                this.leave_removed_root(cx);
+                this.refresh_disk(cx);
             }),
             cx.observe_window_activation(window, |this, window, cx| {
                 let now = cx.background_executor().now();
@@ -224,6 +236,7 @@ impl LibraryView {
             ));
         }
         let saved: ViewPrefs = prefs::get(VIEW_PREFS, cx).unwrap_or_default();
+        let open_dirs: Vec<(i64, String)> = prefs::get(DIR_PREFS, cx).unwrap_or_default();
         let mut view = Self {
             store,
             filter: Filter::default(),
@@ -247,6 +260,13 @@ impl LibraryView {
             pending_imports: 0,
             last_failures: 0,
             open_nodes: HashSet::new(),
+            open_dirs: open_dirs.into_iter().map(|(root, path)| (snowcase_core::RootId(root), path)).collect(),
+            listings: HashMap::new(),
+            loading_dirs: HashSet::new(),
+            disk: None,
+            disk_scroll: VirtualListScrollHandle::new(),
+            disk_marks: Vec::new(),
+            disk_selected: None,
             license_open: false,
             license_choice: 0,
             license_filter_open: false,
@@ -381,6 +401,10 @@ impl LibraryView {
 
     pub(crate) fn scan(&mut self, new_root: Option<PathBuf>, cx: &mut Context<Self>) {
         self.store.update(cx, |store, cx| store.scan(new_root, cx));
+        self.reload_disk(cx);
+        for (root, dir) in self.open_dirs.clone() {
+            self.load_dir(root, dir, cx);
+        }
     }
 
     pub(crate) fn add_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -409,6 +433,11 @@ impl LibraryView {
     }
 
     pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        if let (Some(_), Scope::Root(root)) = (&self.disk, &scope) {
+            self.open_disk(*root, String::new(), cx);
+            return;
+        }
+        self.disk = None;
         self.filter.scope = scope;
         self.refresh(cx);
     }

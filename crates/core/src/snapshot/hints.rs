@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use snowcase_store::{BlobId, FacetKey, ItemId};
 
 use super::Snapshot;
+use crate::disk::natural_cmp;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hints {
@@ -36,7 +37,7 @@ impl Snapshot {
                 (Some(other_version) != version).then(|| (*other, other_version.to_owned()))
             })
             .collect();
-        versions.sort_by(|a, b| a.1.cmp(&b.1));
+        versions.sort_by(|a, b| natural_cmp(&a.1, &b.1));
         Hints {
             extracted: own.iter().filter(|file| file.extracted_from_blob_id.is_some()).count(),
             duplicates,

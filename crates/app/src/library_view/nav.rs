@@ -6,9 +6,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Scope, Snapshot};
 use snowcase_core::RootId;
+use snowcase_core::ingest::scan::join;
 
 use crate::i18n::{self, tr};
 use crate::library_view::*;
+use crate::utils::prefs;
 
 pub(crate) const NAV_WIDTH: f32 = 220.;
 
@@ -87,11 +89,12 @@ impl LibraryView {
             let doomed = library.only_in_root(root_id);
             let path = root.path.clone();
             let group = SharedString::from(format!("root-row-{}", root.id.0));
+            let open = self.open_dirs.contains(&(root_id, String::new()));
             roots = roots.child(
                 h_flex()
                     .group(group.clone())
-                    .gap_1()
                     .items_start()
+                    .child(self.dir_toggle(root_id, String::new(), cx))
                     .child(
                         v_flex()
                             .flex_1()
@@ -126,6 +129,9 @@ impl LibraryView {
                         ),
                     ),
             );
+            if open {
+                roots = roots.children(self.dir_rows(root_id, "", 1, cx));
+            }
         }
         column.child(roots)
     }
@@ -149,6 +155,71 @@ impl LibraryView {
         .detach();
     }
 
+    fn dir_rows(&self, root: RootId, dir: &str, depth: usize, cx: &Context<Self>) -> Vec<Div> {
+        let theme = cx.theme();
+        let mut rows = Vec::new();
+        for name in self.subdirs(root, dir).unwrap_or_default() {
+            let path = join(dir, &name);
+            let active = self.disk.as_ref().is_some_and(|(shown, dir)| *shown == root && *dir == path);
+            let open_path = path.clone();
+            rows.push(
+                h_flex()
+                    .pl(px(12. * depth as f32))
+                    .child(self.dir_toggle(root, path.clone(), cx))
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("dir-{}-{}", root.0, path).into()))
+                            .test_support()
+                            .flex_1()
+                            .min_w_0()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .text_sm()
+                            .truncate()
+                            .cursor_pointer()
+                            .when(active, |this| this.bg(theme.accent).text_color(theme.accent_foreground))
+                            .when(!active, |this| this.hover(|this| this.bg(theme.list_hover)))
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_disk(root, open_path.clone(), cx)))
+                            .child(name),
+                    ),
+            );
+            if self.open_dirs.contains(&(root, path.clone())) {
+                rows.extend(self.dir_rows(root, &path, depth + 1, cx));
+            }
+        }
+        rows
+    }
+
+    fn dir_toggle(&self, root: RootId, path: String, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let open = self.open_dirs.contains(&(root, path.clone()));
+        let foldable = self.subdirs(root, &path).is_none_or(|subdirs| !subdirs.is_empty());
+        div()
+            .id(ElementId::Name(format!("fold-dir-{}-{}", root.0, path).into()))
+            .test_support()
+            .w(px(14.))
+            .flex_shrink_0()
+            .py_1()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground)
+            .when(foldable, |this| {
+                this.cursor_pointer()
+                    .child(if open { "▾" } else { "▸" })
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_dir(root, path.clone(), cx)))
+            })
+    }
+
+    fn toggle_dir(&mut self, root: RootId, path: String, cx: &mut Context<Self>) {
+        let key = (root, path.clone());
+        if !self.open_dirs.remove(&key) {
+            self.open_dirs.insert(key);
+            self.load_dir(root, path, cx);
+        }
+        let saved: Vec<(i64, &str)> = self.open_dirs.iter().map(|(root, path)| (root.0, path.as_str())).collect();
+        prefs::set(DIR_PREFS, &saved, cx);
+        cx.notify();
+    }
+
     pub(crate) fn nav_item(
         &self,
         id: SharedString,
@@ -159,7 +230,11 @@ impl LibraryView {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        let active = self.filter.scope == scope;
+        let active = match (&self.disk, &scope) {
+            (Some((shown, dir)), Scope::Root(root)) => shown == root && dir.is_empty(),
+            (Some(_), _) => false,
+            (None, _) => self.filter.scope == scope,
+        };
         h_flex()
             .id(ElementId::Name(id))
             .test_support()

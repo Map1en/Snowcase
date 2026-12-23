@@ -8,6 +8,7 @@ use facts::facts_of;
 
 use crate::lookup::LookupState;
 
+mod disk;
 mod facts;
 mod hints;
 mod index;
@@ -15,6 +16,7 @@ mod licenses;
 mod packages;
 mod query;
 
+pub use disk::{DiskMark, DiskMarks};
 pub use facts::ItemFacts;
 pub use hints::Hints;
 pub use licenses::{ItemLicense, LicenseCondition, LicenseMarks, Tone};

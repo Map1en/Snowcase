@@ -3,7 +3,7 @@ use snowcase_core::FacetKey;
 use snowcase_core::library::Library;
 use snowcase_core::snapshot::{Filter, Scope, SortKey, item_node};
 use snowcase_testing::fixtures::{self, Fixture};
-use snowcase_testing::ui::{activate, advance, choose, clear, click, count, drag_by, drop_paths, exists, open, press, scroll_down, type_into, width};
+use snowcase_testing::ui::{activate, advance, choose, clear, click, count, double_click, drag_by, drop_paths, exists, open, press, scroll_down, type_into, width};
 
 use super::LibraryView;
 use crate::i18n;
@@ -735,6 +735,42 @@ fn an_item_is_not_linked_when_the_connection_drops_during_its_cover(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn disk_mode_follows_the_source_folders_as_they_come_and_go(cx: &mut TestAppContext) {
+    let (first, second) = (fixtures::packages(1), fixtures::packages(2));
+    let Fixture { library, dir: _dir } = fixtures::empty();
+    let (window, view) = open_library(library, cx);
+    let add = |path: &std::path::Path, cx: &mut TestAppContext| {
+        click(window, "add-root", cx);
+        let path = path.to_path_buf();
+        cx.simulate_path_prompt_response(move |_| Some(vec![path]));
+    };
+
+    click(window, "mode-disk", cx);
+    assert!(exists(window, "empty-state", cx));
+    add(first.path(), cx);
+    assert_eq!(count(window, "disk-entry", cx), 1);
+    add(second.path(), cx);
+
+    click(window, ("remove-root", 1usize), cx);
+    cx.simulate_prompt_answer("Remove source folder");
+    assert_eq!(count(window, "disk-entry", cx), 2);
+    view.read_with(cx, |view, _| assert_eq!(view.disk.as_ref().unwrap().0.0, 2));
+}
+
+#[gpui_kit::test]
+fn a_rescan_shows_new_subfolders_in_the_open_tree(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, assets) = fixtures::on_disk();
+    let (window, _) = open_library(library, cx);
+    click(window, "fold-dir-1-", cx);
+    assert!(exists(window, "dir-1-Outfits", cx));
+
+    std::fs::create_dir(assets.path().join("New")).unwrap();
+    click(window, "rescan", cx);
+
+    assert!(exists(window, "dir-1-New", cx));
+}
+
+#[gpui_kit::test]
 fn an_unconfirmed_booth_match_waits_as_a_candidate_the_user_can_link(cx: &mut TestAppContext) {
     let (Fixture { library, dir: _dir }, _assets) = fixtures::licensed();
     let (window, view) = open_with_booth(library, fixtures::booth_site("Hair", "Other_v1.0.zip"), cx);
@@ -751,4 +787,47 @@ fn an_unconfirmed_booth_match_waits_as_a_candidate_the_user_can_link(cx: &mut Te
         assert!(library.cover_small_path(id).is_some());
     });
     assert!(!exists(window, ("booth-candidate", 0usize), cx));
+}
+
+#[gpui_kit::test]
+fn disk_mode_lists_a_source_folder_as_it_is_on_disk_and_marks_how_entries_relate(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::on_disk();
+    let (window, view) = open_library(library, cx);
+    let names = |view: &Entity<LibraryView>, cx: &mut TestAppContext| {
+        view.read_with(cx, |view, _| {
+            view.listings[view.disk.as_ref().unwrap()].as_ref().unwrap().iter().map(|entry| entry.name.clone()).collect::<Vec<_>>()
+        })
+    };
+
+    click(window, "mode-disk", cx);
+    assert!(!exists(window, "search", cx));
+    assert_eq!(names(&view, cx), ["Outfits", "Broken.rar", "Hair.zip"], "folders first, then files by name");
+    assert!(exists(window, "disk-mark-1-0", cx), "the rar is marked as not supported");
+
+    click(window, "fold-dir-1-", cx);
+    click(window, "dir-1-Outfits", cx);
+    assert_eq!(names(&view, cx), ["Coat_v1.0", "Coat_v1.0.zip", "Coat_v1.1.zip", "Knit.zip"]);
+    view.read_with(cx, |view, _| {
+        use snowcase_core::snapshot::DiskMark;
+        let extracted = &view.disk_marks[0];
+        assert!(extracted.marks.contains(&DiskMark::Extracted("Coat_v1.0.zip".to_owned())));
+        assert!(extracted.outdated(), "a newer version sits next to it");
+        assert!(!view.disk_marks[2].outdated(), "the newest version is not dimmed");
+    });
+
+    click(window, ("disk-entry", 0usize), cx);
+    view.read_with(cx, |view, _| assert_eq!(view.selected, view.disk_marks[1].item, "the extracted folder opens its archive's item"));
+    double_click(window, ("disk-entry", 0usize), cx);
+    assert_eq!(names(&view, cx), ["Coat"]);
+
+    click(window, ("crumb", 0usize), cx);
+    assert_eq!(names(&view, cx).len(), 3);
+    view.read_with(cx, |_, cx| {
+        let saved: Vec<(i64, String)> = prefs::get(super::DIR_PREFS, cx).unwrap();
+        assert_eq!(saved, [(1, String::new())], "the open folders are remembered");
+    });
+
+    click(window, "mode-library", cx);
+    assert!(exists(window, "search", cx));
+    assert_eq!(count(window, "asset", cx), 4);
 }

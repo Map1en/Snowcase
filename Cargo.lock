@@ -7043,6 +7043,7 @@ dependencies = [
  "snowcase-core",
  "tar",
  "tempfile",
+ "zip",
 ]
 
 [[package]]

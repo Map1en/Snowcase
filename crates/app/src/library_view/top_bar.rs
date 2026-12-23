@@ -76,31 +76,46 @@ impl LibraryView {
                         cx.notify();
                     })),
             )
+            .when(self.disk.is_none(), |this| {
+                this.child(
+                    div()
+                        .flex_1()
+                        .min_w(px(240.))
+                        .max_w(px(640.))
+                        .child(Input::new(&self.search).id("search").cleanable(true)),
+                )
+                .child(
+                    Button::new("more-filters")
+                        .outline()
+                        .small()
+                        .icon(IconName::ChevronDown)
+                        .label(filter_label)
+                        .selected(self.more_filters)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.more_filters = !this.more_filters;
+                            cx.notify();
+                        })),
+                )
+                .child(h_flex().flex_1().min_w_0().gap_1().overflow_hidden().children(chips).children(self.license_chips(cx)))
+            })
+            .when(self.disk.is_some(), |this| this.child(div().flex_1()))
             .child(
-                div()
-                    .flex_1()
-                    .min_w(px(240.))
-                    .max_w(px(640.))
-                    .child(Input::new(&self.search).id("search").cleanable(true)),
-            )
-            .child(
-                Button::new("more-filters")
+                ButtonGroup::new("mode")
                     .outline()
                     .small()
-                    .icon(IconName::ChevronDown)
-                    .label(filter_label)
-                    .selected(self.more_filters)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.more_filters = !this.more_filters;
-                        cx.notify();
+                    .children([
+                        Button::new("mode-library").label(tr!(cx, "nav.library")).selected(self.disk.is_none()),
+                        Button::new("mode-disk").label(tr!(cx, "mode.disk")).selected(self.disk.is_some()),
+                    ])
+                    .on_click(cx.listener(|this, selected: &Vec<usize>, _, cx| {
+                        this.set_disk_mode(selected.first() == Some(&1), cx);
                     })),
-            )
-            .child(h_flex().flex_1().min_w_0().gap_1().overflow_hidden().children(chips).children(self.license_chips(cx)));
+            );
         v_flex()
             .border_b_1()
             .border_color(theme.border)
             .child(main)
-            .when(self.more_filters, |this| {
+            .when(self.more_filters && self.disk.is_none(), |this| {
                 this.child(
                     h_flex()
                         .id("more-filter-row")

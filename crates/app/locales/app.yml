@@ -959,3 +959,45 @@ booth.link_candidate:
   zh-TW: "關聯這個 BOOTH 商品"
   ja: "この BOOTH 商品とリンク"
   ko: "이 BOOTH 상품과 연결"
+mode.disk:
+  en: Disk
+  zh-CN: 磁盘
+  zh-TW: 磁碟
+  ja: ディスク
+  ko: 디스크
+disk.newer:
+  en: Newer v%{version}
+  zh-CN: 有新版 v%{version}
+  zh-TW: 有新版 v%{version}
+  ja: 新しい版 v%{version}
+  ko: 새 버전 v%{version}
+disk.extracted:
+  en: Extracted from %{name}
+  zh-CN: 解压副本 ← %{name}
+  zh-TW: 解壓副本 ← %{name}
+  ja: "%{name} の展開コピー"
+  ko: "%{name}의 압축 해제본"
+disk.duplicate:
+  en: "%{count} more copies"
+  zh-CN: 重复 %{count} 处
+  zh-TW: 重複 %{count} 處
+  ja: 重複 %{count} か所
+  ko: 중복 %{count}곳
+disk.unsupported:
+  en: Not supported
+  zh-CN: 不支持
+  zh-TW: 不支援
+  ja: 未対応
+  ko: 지원 안 함
+disk.unreadable:
+  en: Can't read this folder
+  zh-CN: 读不到这个目录
+  zh-TW: 讀不到這個目錄
+  ja: このフォルダーを読み込めません
+  ko: 이 폴더를 읽을 수 없습니다
+disk.empty:
+  en: This folder is empty
+  zh-CN: 这个目录是空的
+  zh-TW: 這個目錄是空的
+  ja: このフォルダーは空です
+  ko: 이 폴더는 비어 있습니다
