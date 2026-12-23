@@ -136,9 +136,37 @@ impl Library {
             return Ok(Some(existing.id));
         }
         let folder = self.store.create_folder(parent, name)?;
+        self.reload_folders()?;
+        Ok(Some(folder))
+    }
+
+    pub fn rename_folder(&mut self, id: FolderId, name: &str) -> Result<(), StoreError> {
+        let name = name.trim();
+        let folders = &self.snapshot.catalog.folders;
+        let Some(folder) = folders.iter().find(|folder| folder.id == id) else {
+            return Ok(());
+        };
+        let taken = folders.iter().any(|other| {
+            other.id != id && other.parent_id == folder.parent_id && other.name.to_lowercase() == name.to_lowercase()
+        });
+        if name.is_empty() || taken {
+            return Ok(());
+        }
+        self.store.rename_folder(id, name)?;
+        self.reload_folders()
+    }
+
+    pub fn delete_folder(&mut self, id: FolderId) -> Result<(), StoreError> {
+        let items: Vec<ItemId> = self.items().iter().map(|item| item.id).filter(|item| !self.folders_of(*item).is_empty()).collect();
+        self.store.delete_folder(id)?;
+        self.reload_folders()?;
+        self.refresh_items(&items)
+    }
+
+    fn reload_folders(&mut self) -> Result<(), StoreError> {
         let folders = self.store.load_folders()?;
         Arc::make_mut(&mut self.snapshot).catalog.folders = folders;
-        Ok(Some(folder))
+        Ok(())
     }
 
     pub fn put_in_folder(&mut self, id: ItemId, folder: FolderId) -> Result<(), StoreError> {

@@ -64,7 +64,10 @@ impl Shell {
                     Button::new("clean-copies")
                         .primary()
                         .small()
-                        .label(tr!(cx, "copies.clean", count = count, size = format_size(size)))
+                        .label(match count {
+                            0 => tr!(cx, "copies.go"),
+                            _ => tr!(cx, "copies.clean", count = count, size = format_size(size)),
+                        })
                         .disabled(count == 0 || !ready || !cleaning.queued.is_empty())
                         .on_click(cx.listener(|this, _, window, cx| this.confirm_cleaning(window, cx))),
                 )

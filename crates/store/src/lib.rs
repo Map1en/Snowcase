@@ -816,6 +816,16 @@ impl Store {
         Ok(())
     }
 
+    pub fn rename_folder(&mut self, id: FolderId, name: &str) -> Result<()> {
+        diesel::update(folder::table.find(id)).set(folder::name.eq(name)).execute(&mut self.conn)?;
+        Ok(())
+    }
+
+    pub fn delete_folder(&mut self, id: FolderId) -> Result<()> {
+        diesel::delete(folder::table.find(id)).execute(&mut self.conn)?;
+        Ok(())
+    }
+
     pub fn create_folder(&mut self, parent_id: Option<FolderId>, name: &str) -> Result<FolderId> {
         self.conn.transaction(|conn| {
             let last: Option<i32> = folder::table

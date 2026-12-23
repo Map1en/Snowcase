@@ -36,8 +36,8 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            i18n::set_locale(i18n::system_locale(), cx);
             utils::prefs::init(prefs_path, cx);
+            i18n::set_locale(i18n::saved_locale(cx), cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();

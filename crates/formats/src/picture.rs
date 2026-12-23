@@ -27,8 +27,10 @@ pub fn is_blank_preview(bytes: &[u8]) -> bool {
     };
     let pixels = picture.width() * picture.height();
     let background = picture.get_pixel(0, 0);
-    let drawn = picture.pixels().filter(|pixel| pixel.0.iter().zip(background.0).any(|(a, b)| a.abs_diff(b) > SAME_COLOR)).count();
-    pixels >= SMALLEST_PREVIEW && drawn < pixels as usize / 200
+    let drawn = || picture.pixels().filter(|pixel| pixel.0.iter().zip(background.0).any(|(a, b)| a.abs_diff(b) > SAME_COLOR));
+    let count = drawn().count();
+    let broken = drawn().filter(|pixel| pixel.0[0] > 200 && pixel.0[1] < 60 && pixel.0[2] > 200).count();
+    pixels >= SMALLEST_PREVIEW && (count < pixels as usize / 200 || broken * 5 > count * 4)
 }
 
 fn shrink(bytes: &[u8], side: u32) -> ImageResult<Vec<u8>> {
@@ -62,15 +64,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_preview_with_next_to_nothing_on_it_is_blank() {
-        let preview = |drawn: u32| {
-            let paint = |x: u32, y: u32| if y * 128 + x >= 128 * 128 - drawn { image::Rgb([200, 180, 190]) } else { image::Rgb([82, 82, 82]) };
+    fn a_preview_with_nothing_worth_seeing_is_blank() {
+        let preview = |drawn: u32, color: [u8; 3]| {
+            let paint = |x: u32, y: u32| if y * 128 + x >= 128 * 128 - drawn { image::Rgb(color) } else { image::Rgb([82, 82, 82]) };
             let mut bytes = Cursor::new(Vec::new());
             image::RgbImage::from_fn(128, 128, paint).write_to(&mut bytes, ImageFormat::Png).unwrap();
             bytes.into_inner()
         };
-        assert!(is_blank_preview(&preview(0)) && is_blank_preview(&preview(20)));
-        assert!(!is_blank_preview(&preview(400)));
+        let skin = [200, 180, 190];
+        assert!(is_blank_preview(&preview(0, skin)) && is_blank_preview(&preview(20, skin)));
+        assert!(!is_blank_preview(&preview(400, skin)));
+        assert!(is_blank_preview(&preview(4000, [255, 0, 255])), "Unity paints what has no shader in magenta");
         assert!(!is_blank_preview(b"not a picture"));
     }
 

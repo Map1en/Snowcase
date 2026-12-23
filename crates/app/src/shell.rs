@@ -9,6 +9,7 @@ use snowcase_core::library::Library;
 use crate::i18n::tr;
 use crate::library_store::{BoothAccess, LibraryStore};
 use crate::library_view::LibraryView;
+use crate::utils::prefs;
 
 mod copies;
 mod settings;
@@ -45,6 +46,7 @@ impl Shell {
             if let Some(booth) = booth {
                 store.set_booth(booth);
             }
+            store.look_up_by_itself(prefs::get(settings::BOOTH_PREFS, cx).unwrap_or(true), cx);
             store
         });
         cx.observe(&store, |_, _, cx| cx.notify()).detach();

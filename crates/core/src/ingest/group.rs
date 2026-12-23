@@ -48,6 +48,19 @@ fn is_signal(path: &str) -> bool {
     SIGNALS.contains(&extension(path).as_str())
 }
 
+fn of_another_version(path: &str, archive: &str, member: &str) -> bool {
+    let mut folders: Vec<&str> = path.split('/').collect();
+    let mut inside: Vec<&str> = member.split('/').collect();
+    folders.pop();
+    inside.pop();
+    while folders.last().is_some_and(|folder| inside.last().is_some_and(|other| folder.eq_ignore_ascii_case(other))) {
+        folders.pop();
+        inside.pop();
+    }
+    let own = folders.iter().rev().find_map(|folder| version_of(folder));
+    own.is_some_and(|own| version_of(archive).is_some_and(|version| version != own))
+}
+
 fn units(files: &[FoundFile], shops: &HashSet<String>) -> Vec<Unit> {
     let mut direct: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     let mut subdirs: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -178,7 +191,7 @@ pub fn plan(
             let names = [file_name(&files[ix].rel_path).to_lowercase(), shown(ix).to_lowercase()];
             let hits = names.iter().filter_map(|name| by_member.get(&(name.clone(), size))).next();
             for &(archive, member) in hits.into_iter().flatten() {
-                if unit_of[&archive] != unit {
+                if unit_of[&archive] != unit && !of_another_version(&files[ix].rel_path, &shown(archive), member) {
                     let entry = matched.entry(archive).or_default();
                     entry.0 += size;
                     entry.1.push((ix, member));
@@ -202,7 +215,7 @@ pub fn plan(
             let size = files[ix].size;
             let names = [file_name(&files[ix].rel_path).to_lowercase(), shown(ix).to_lowercase()];
             let hits = names.iter().filter_map(|name| by_member.get(&(name.clone(), size))).next();
-            for &(archive, member) in hits.into_iter().flatten().filter(|(archive, _)| unit_of[archive] == unit) {
+            for &(archive, member) in hits.into_iter().flatten().filter(|(archive, member)| unit_of[archive] == unit && !of_another_version(&files[ix].rel_path, &shown(*archive), member)) {
                 let entry = matched.entry(archive).or_default();
                 entry.0 += size;
                 entry.1.push((ix, member));

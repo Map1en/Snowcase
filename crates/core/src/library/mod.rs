@@ -36,7 +36,6 @@ const MEDIA: &str = "media";
 const THUMBS: &str = "thumbs";
 const GALLERY: &str = "gallery";
 
-pub const DEFAULT_FOLDER: &str = "Default";
 
 pub struct Library {
     dir: PathBuf,
@@ -53,11 +52,7 @@ pub struct Library {
 impl Library {
     pub fn open(dir: &Path) -> Result<Self, StoreError> {
         let mut store = Store::open(dir)?;
-        let mut catalog = store.load()?;
-        if catalog.folders.is_empty() {
-            store.create_folder(None, DEFAULT_FOLDER)?;
-            catalog = store.load()?;
-        }
+        let catalog = store.load()?;
         let opened = Cache::open(dir).and_then(|mut cache| {
             let packages = cache.load_packages()?;
             let gallery = cache.load_gallery()?;

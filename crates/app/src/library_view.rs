@@ -134,6 +134,8 @@ pub struct LibraryView {
     attribute_value: Entity<InputState>,
     tag_find: Entity<InputState>,
     tag_rename: Entity<InputState>,
+    folder_rename: Entity<InputState>,
+    renaming_folder: Option<FolderId>,
     selects: Vec<(FilterField, Choices)>,
     pending_imports: usize,
     last_failures: usize,
@@ -202,6 +204,7 @@ impl LibraryView {
         let attribute_value = cx.new(|cx| InputState::new(window, cx));
         let tag_find = cx.new(|cx| InputState::new(window, cx));
         let tag_rename = cx.new(|cx| InputState::new(window, cx));
+        let folder_rename = cx.new(|cx| InputState::new(window, cx));
         let note_input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6));
         let batch_input = cx.new(|cx| InputState::new(window, cx));
         let condition_name = cx.new(|cx| InputState::new(window, cx));
@@ -286,6 +289,11 @@ impl LibraryView {
                     this.finish_rename(window, cx);
                 }
             }),
+            cx.subscribe_in(&folder_rename, window, |this, _, event, _, cx| {
+                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    this.finish_folder_rename(cx);
+                }
+            }),
             cx.subscribe_in(&note_input, window, |this, _, event, _, cx| this.note_typed(event, cx)),
             cx.subscribe_in(&condition_name, window, |this, _, event, window, cx| this.draft_typed(event, window, cx)),
             cx.subscribe_in(&condition_words, window, |this, _, event, window, cx| this.draft_typed(event, window, cx)),
@@ -298,8 +306,9 @@ impl LibraryView {
                 let SelectEvent::Confirm(Some(folder)) = event else {
                     return;
                 };
-                if let Ok(folder) = folder.parse() {
-                    this.file_chosen(FolderId(folder), cx);
+                match folder.parse() {
+                    Ok(folder) => this.file_chosen(FolderId(folder), cx),
+                    Err(_) => this.add_folder(true, window, cx),
                 }
                 select.update(cx, |select, cx| select.set_selected_index(None, window, cx));
             }),
@@ -379,6 +388,8 @@ impl LibraryView {
             attribute_value,
             tag_find,
             tag_rename,
+            folder_rename,
+            renaming_folder: None,
             selects,
             pending_imports: 0,
             last_failures: 0,
@@ -501,6 +512,7 @@ impl LibraryView {
             .folder_tree()
             .into_iter()
             .map(|row| Choice { value: row.folder.id.0.to_string(), title: row.folder.name.clone().into() })
+            .chain([Choice { value: "new".to_owned(), title: tr!(cx, "folder.new") }])
             .collect();
         self.batch_folder.update(cx, |select, cx| select.set_items(folders, window, cx));
         let items = Self::attribute_choices(cx);
@@ -564,6 +576,9 @@ impl LibraryView {
         };
         let known = |(key, value): &(FacetKey, String)| library.attribute_values(*key).any(|known| known == value);
         self.filter.attribute = self.filter.attribute.take().filter(known);
+        if matches!(self.filter.scope, Scope::Folder(id) if !library.folder_tree().iter().any(|row| row.folder.id == id)) {
+            self.filter.scope = Scope::All;
+        }
         self.filter.project = self.filter.project.filter(|project| library.project(*project).is_some());
         self.rows = library
             .query(&self.filter, self.sort)
@@ -580,6 +595,11 @@ impl LibraryView {
         } else {
             Vec::new()
         };
+        if self.looking_for_parts && !self.filter.search.trim().is_empty() {
+            let mut found: Vec<_> = std::mem::take(&mut self.rows).into_iter().zip(std::mem::take(&mut self.parts)).collect();
+            found.sort_by_cached_key(|(id, parts)| library.relevance(*id, &self.filter.search, parts));
+            (self.rows, self.parts) = found.into_iter().unzip();
+        }
         self.selected = self.selected.filter(|id| library.item(*id).is_some());
         self.part = self.part.take().filter(|part| library.has_node(&part.node));
         self.chosen.retain(|node| library.has_node(node));

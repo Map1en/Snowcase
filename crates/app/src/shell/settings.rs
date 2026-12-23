@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use chrono::{DateTime, Local, TimeZone};
 use gpui_kit::component::button::*;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use snowcase_core::library::folder_size;
@@ -10,6 +11,9 @@ use snowcase_core::{Backup, StoreError, list_backups};
 use super::Shell;
 use crate::i18n::{self, LOCALES, error_message, tr};
 use crate::library_view::format_size;
+use crate::utils::prefs;
+
+pub(super) const BOOTH_PREFS: &str = "booth.by_itself";
 
 #[derive(Default)]
 pub(super) struct Settings {
@@ -158,9 +162,21 @@ impl Shell {
             .on_click(|selected: &Vec<usize>, _, cx| {
                 if let Some((code, _)) = selected.first().and_then(|ix| LOCALES.get(*ix)) {
                     i18n::set_locale(code, cx);
+                    prefs::set(i18n::LOCALE_PREFS, code, cx);
                 }
             });
         let row = |label: SharedString| h_flex().gap_4().items_center().child(div().w(px(64.)).text_sm().child(label));
+        let booth = row("BOOTH".into())
+            .child(
+                Checkbox::new("booth-by-itself")
+                    .checked(self.store.read(cx).looks_up_by_itself())
+                    .label(tr!(cx, "settings.booth"))
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        prefs::set(BOOTH_PREFS, checked, cx);
+                        this.store.update(cx, |store, cx| store.look_up_by_itself(*checked, cx));
+                    })),
+            )
+            .child(div().flex_1().min_w_0().text_xs().text_color(muted).child(tr!(cx, "settings.booth_about")));
         let cache = row(tr!(cx, "settings.cache"))
             .child(
                 div()
@@ -224,6 +240,7 @@ impl Shell {
             .p_6()
             .child(div().text_lg().font_semibold().child(tr!(cx, "nav.settings")))
             .child(row(tr!(cx, "settings.language")).child(languages))
+            .child(booth)
             .child(cache)
             .child(backup)
             .children(note)

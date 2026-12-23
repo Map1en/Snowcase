@@ -9,6 +9,14 @@ pub const LOCALES: [(&str, &str); 5] = [
     ("ko", "한국어"),
 ];
 
+pub const LOCALE_PREFS: &str = "locale";
+
+pub fn saved_locale(cx: &App) -> &'static str {
+    let saved: Option<String> = crate::utils::prefs::get(LOCALE_PREFS, cx);
+    let known = saved.and_then(|saved| LOCALES.iter().find(|(code, _)| *code == saved));
+    known.map_or_else(system_locale, |(code, _)| code)
+}
+
 pub struct Locale(pub &'static str);
 
 impl Global for Locale {}

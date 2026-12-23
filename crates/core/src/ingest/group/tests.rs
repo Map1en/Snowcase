@@ -316,6 +316,38 @@ fn every_volume_of_a_split_archive_is_in_the_item() {
 }
 
 #[test]
+fn a_folder_of_another_version_is_no_copy_of_the_archive_even_if_most_files_are_the_same() {
+    let shared = [("PSD/Hat.psd", 900), ("Readme.url", 100)];
+    let inside: Vec<(String, u64)> =
+        shared.iter().map(|(path, size)| (format!("Hat_v1.7.2/{path}"), *size)).chain([("Hat_v1.7.2/Hat_v1.7.2.unitypackage".into(), 210)]).collect();
+    let inside: Vec<(&str, u64)> = inside.iter().map(|(path, size)| (path.as_str(), *size)).collect();
+    let library = Library::new()
+        .archive("Hat_v1.7.2.zip", &inside)
+        .file("Hat_v1.7.3/Hat_v1.7.3.unitypackage", 205)
+        .file("Hat_v1.7.3/PSD/Hat.psd", 900)
+        .file("Hat_v1.7.3/Readme.url", 100);
+
+    let plan = library.plan();
+
+    let versions: Vec<_> = plan.groups.iter().map(|group| group.version.as_deref().unwrap()).collect();
+    assert_eq!(versions, ["1.7.2", "1.7.3"]);
+    assert!(plan.groups.iter().flat_map(|group| &group.files).all(|file| file.extracted_from.is_none()));
+}
+
+#[test]
+fn a_versioned_folder_inside_the_archive_does_not_make_its_copy_another_version() {
+    let library = Library::new()
+        .archive("Hat_v2.0.zip", &[("Hat/lib_v1.3/Hat.unitypackage", 210), ("Hat/lib_v1.3/a.png", 100)])
+        .file("Hat/lib_v1.3/Hat.unitypackage", 210)
+        .file("Hat/lib_v1.3/a.png", 100);
+
+    let plan = library.plan();
+
+    assert_eq!(plan.groups.len(), 1);
+    assert_eq!(plan.groups[0].files.iter().filter(|file| file.extracted_from.is_some()).count(), 2);
+}
+
+#[test]
 fn mojibake_extracted_names_still_match_their_archive_and_get_a_display_name() {
     let library = Library::new()
         .archive("サンプルドレス_.zip", &[("サンプルドレス！.unitypackage", 77)])

@@ -106,6 +106,7 @@ impl LibraryView {
             .overflow_y_scroll()
             .gap_5()
             .p_4()
+            .children(self.render_picked_part(id, library, cx))
             .child(self.render_tags(id, library, cx))
             .child(self.render_folders(id, library, cx))
             .child(self.render_note(cx))
@@ -124,6 +125,38 @@ impl LibraryView {
                 .child(header)
                 .child(body)
                 .into_any_element(),
+        )
+    }
+
+    fn render_picked_part(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        let part = self.part.as_ref().filter(|part| part.node.item_id == id)?;
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let blob = part.node.blob_id?;
+        let file = library.files(id).into_iter().find(|view| view.file.blob_id == blob).map(|view| snowcase_core::snapshot::shown_name(view.file).to_owned());
+        let picture = div().size(px(64.)).flex_shrink_0().rounded_md().overflow_hidden().bg(theme.muted);
+        let picture = match &part.preview {
+            Some(hash) => picture.child(img(library.preview_path(hash)).size_full().object_fit(ObjectFit::Contain)),
+            None => picture,
+        };
+        Some(
+            h_flex()
+                .id("picked-part")
+                .p_2()
+                .gap_3()
+                .items_center()
+                .rounded_md()
+                .bg(theme.list_hover)
+                .child(picture)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(div().text_sm().font_semibold().truncate().child(part.name().to_owned()))
+                        .children(file.map(|file| div().text_xs().text_color(muted).truncate().child(tr!(cx, "part.inside", file = file))))
+                        .child(div().text_xs().text_color(muted).line_clamp(2).child(part.path.clone())),
+                ),
         )
     }
 
@@ -279,10 +312,11 @@ pub(crate) struct Place {
 fn attribute_row(label: SharedString, cell: impl IntoElement, theme: &Theme) -> Div {
     h_flex()
         .gap_2()
-        .items_center()
+        .items_start()
         .child(
             div()
                 .w(px(56.))
+                .pt(px(3.))
                 .flex_shrink_0()
                 .text_sm()
                 .text_color(theme.muted_foreground)

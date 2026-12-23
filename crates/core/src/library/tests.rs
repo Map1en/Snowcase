@@ -197,17 +197,16 @@ fn a_single_valued_key_rejects_several_values() {
 }
 
 #[test]
-fn a_new_library_starts_with_one_default_folder_and_keeps_it() {
+fn a_new_library_starts_empty() {
     let dir = tempfile::tempdir().unwrap();
     {
         let library = Library::open(dir.path()).unwrap();
-        let names: Vec<_> = library.folder_tree().iter().map(|row| row.folder.name.clone()).collect();
-        assert_eq!(names, [DEFAULT_FOLDER]);
+        assert!(library.folder_tree().is_empty());
         assert!(library.items().is_empty());
     }
 
     let library = Library::open(dir.path()).unwrap();
-    assert_eq!(library.folder_tree().len(), 1);
+    assert!(library.folder_tree().is_empty());
 }
 
 #[test]
@@ -281,7 +280,7 @@ fn blank_tags_and_folders_are_ignored_and_sibling_folders_are_unique() {
         .iter()
         .map(|row| (row.folder.name.as_str(), row.depth))
         .collect();
-    assert_eq!(tree, [("Default", 0), ("Avatars", 0), ("Kikyo", 1), ("Shaders", 0)]);
+    assert_eq!(tree, [("Avatars", 0), ("Kikyo", 1), ("Shaders", 0)]);
     assert_ne!(kikyo, avatars);
 }
 

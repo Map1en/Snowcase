@@ -56,6 +56,7 @@ pub struct LookupProgress {
 #[derive(Default)]
 pub(super) struct Lookups {
     pub(super) access: Option<BoothAccess>,
+    manual: bool,
     pub(super) progress: LookupProgress,
     pub(super) order: Vec<ItemId>,
     visible: Vec<ItemId>,
@@ -105,6 +106,18 @@ enum Failure {
 impl LibraryStore {
     pub fn set_booth(&mut self, access: BoothAccess) {
         self.lookups.access = Some(access);
+    }
+
+    pub fn looks_up_by_itself(&self) -> bool {
+        !self.lookups.manual
+    }
+
+    pub fn look_up_by_itself(&mut self, yes: bool, cx: &mut Context<Self>) {
+        self.lookups.manual = !yes;
+        cx.notify();
+        if yes {
+            self.start_lookup(cx);
+        }
     }
 
     pub fn link_booth(&mut self, id: ItemId, booth_id: u64, cx: &mut Context<Self>) -> Task<Result<(), String>> {
@@ -236,7 +249,7 @@ impl LibraryStore {
         let Some(access) = self.lookups.access.clone() else {
             return;
         };
-        if self.is_halted() {
+        if self.is_halted() || self.lookups.manual && self.lookups.asked.is_empty() {
             return;
         }
         if self.lookups.progress.running {
@@ -307,6 +320,14 @@ async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAc
             })
             .ok();
         }
+        this.update(cx, |this, _| {
+            let lookups = &mut this.lookups;
+            if lookups.manual {
+                pending.retain(|lookup| lookups.asked.contains(&lookup.item_id));
+                lookups.progress.total = lookups.progress.done + pending.len();
+            }
+        })
+        .ok();
         if pending.is_empty() {
             return;
         }

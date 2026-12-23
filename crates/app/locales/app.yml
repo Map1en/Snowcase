@@ -1175,6 +1175,66 @@ action.stop:
   zh-TW: "停止"
   ja: "停止"
   ko: "중지"
+welcome.title:
+  en: "Choose the folder with your assets"
+  zh-CN: "选一个放素材的文件夹"
+  zh-TW: "選一個放素材的資料夾"
+  ja: "素材のあるフォルダーを選んでください"
+  ko: "에셋이 있는 폴더를 고르세요"
+welcome.about:
+  en: "Snowcase sorts the zip files and unitypackages in it into items and lets you search what is inside. It only reads: your files stay where they are. Covers are looked up on BOOTH by item name, which you can turn off in the settings."
+  zh-CN: "里面的 zip 和 unitypackage 会自动认成一件件商品，包里的东西也能搜到。只读取，不移动、不改动你的文件。会用商品名去 BOOTH 找封面，可以在设置里关掉。"
+  zh-TW: "裡面的 zip 和 unitypackage 會自動認成一件件商品，包裡的東西也能搜到。只讀取，不移動、不改動你的檔案。會用商品名去 BOOTH 找封面，可以在設定裡關掉。"
+  ja: "中の zip や unitypackage を商品ごとにまとめ、パッケージの中身も検索できます。読み取るだけで、ファイルは動かしません。カバー画像は商品名で BOOTH から探します（設定でオフにできます）。"
+  ko: "폴더 안의 zip과 unitypackage를 상품별로 정리하고 패키지 안까지 검색할 수 있습니다. 읽기만 하며 파일을 옮기거나 바꾸지 않습니다. 표지는 상품 이름으로 BOOTH에서 찾으며 설정에서 끌 수 있습니다."
+welcome.pick:
+  en: "Choose folder…"
+  zh-CN: "选择文件夹…"
+  zh-TW: "選擇資料夾…"
+  ja: "フォルダーを選ぶ…"
+  ko: "폴더 선택…"
+welcome.drop:
+  en: "Or drop files here"
+  zh-CN: "也可以把文件拖到这里"
+  zh-TW: "也可以把檔案拖到這裡"
+  ja: "ここにファイルをドロップしてもかまいません"
+  ko: "파일을 여기에 끌어다 놓아도 됩니다"
+hit.package_folder:
+  en: "Match: folder %{folder} (in %{package})"
+  zh-CN: "命中文件夹：%{folder}（在 %{package} 里）"
+  zh-TW: "命中資料夾：%{folder}（在 %{package} 裡）"
+  ja: "一致: フォルダー %{folder}（%{package} 内）"
+  ko: "일치: 폴더 %{folder} (%{package} 안)"
+part.inside:
+  en: "In %{file}"
+  zh-CN: "在 %{file} 里"
+  zh-TW: "在 %{file} 裡"
+  ja: "%{file} の中"
+  ko: "%{file} 안"
+booth.is_this:
+  en: "This one"
+  zh-CN: "就是这个"
+  zh-TW: "就是這個"
+  ja: "これです"
+  ko: "이거예요"
+settings.booth:
+  en: "Look items up on BOOTH automatically"
+  zh-CN: "自动到 BOOTH 查找商品"
+  zh-TW: "自動到 BOOTH 查找商品"
+  ja: "BOOTH で商品を自動的に探す"
+  ko: "BOOTH에서 상품을 자동으로 찾기"
+settings.booth_about:
+  en: "Sends item names to BOOTH, slowly and without signing in. When off, you can still look up a single item or paste a link."
+  zh-CN: "会把商品名发给 BOOTH，慢速查询，不登录。关掉后仍可以单个查找或贴链接。"
+  zh-TW: "會把商品名發給 BOOTH，慢速查詢，不登入。關掉後仍可以單個查找或貼連結。"
+  ja: "商品名を BOOTH に送り、ログインせずゆっくり検索します。オフでも個別の検索やリンクの貼り付けはできます。"
+  ko: "상품 이름을 BOOTH로 보내 로그인 없이 천천히 찾습니다. 꺼도 개별 검색이나 링크 붙여넣기는 가능합니다."
+folder.delete:
+  en: Delete collection, its items stay
+  zh-CN: 删除收藏夹，里面的商品不动
+  zh-TW: 刪除收藏夾，裡面的商品不動
+  ja: コレクションを削除（中の商品は残ります）
+  ko: 컬렉션 삭제 (안의 상품은 그대로)
 batch.all:
   en: Select all
   zh-CN: 全选这些

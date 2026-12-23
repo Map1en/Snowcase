@@ -447,7 +447,7 @@ impl LibraryView {
             .gap_2()
             .items_center()
             .child(self.render_choice(("choose", ix), item_node(id), cx))
-            .child(initial_tile(library, item, px(24.)))
+            .child(mini_cover(library, item, px(24.), theme))
             .child(div().truncate().child(item.title.clone()));
         let cells = [
             name.into_any_element(),
@@ -476,14 +476,33 @@ impl LibraryView {
         .into_any_element()
     }
 
+    fn render_welcome(&self, cx: &Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        v_flex()
+            .id("empty-state")
+            .test_support()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .child(div().text_lg().font_semibold().child(tr!(cx, "welcome.title")))
+            .child(div().max_w(px(460.)).text_sm().text_center().text_color(muted).child(tr!(cx, "welcome.about")))
+            .child(
+                Button::new("welcome-pick")
+                    .primary()
+                    .label(tr!(cx, "welcome.pick"))
+                    .on_click(cx.listener(|this, _, _, cx| this.pick_root(cx))),
+            )
+            .child(div().text_xs().text_color(muted).child(tr!(cx, "welcome.drop")))
+            .into_any_element()
+    }
+
     pub(crate) fn render_main(&self, store: &LibraryStore, cx: &Context<Self>) -> Div {
         let muted = cx.theme().muted_foreground;
         let total = store.snapshot().map_or(0, |library| library.items().len());
         let body = match store.snapshot() {
             None => centered("library-error", tr!(cx, "empty.no_library"), muted),
-            Some(library) if library.items().is_empty() => {
-                centered("empty-state", tr!(cx, "empty.library"), muted)
-            }
+            Some(library) if library.items().is_empty() => self.render_welcome(cx),
             Some(_) if self.rows.is_empty() => {
                 centered("no-results", tr!(cx, "empty.no_results"), muted)
             }
@@ -508,6 +527,8 @@ pub(crate) fn card_meta(library: &Snapshot, id: ItemId) -> String {
     shop.into_iter().chain([size]).collect::<Vec<_>>().join(" · ")
 }
 
+const KEEP_WIDTH: [usize; 3] = [2, 4, 5];
+
 pub(crate) fn list_columns<E: ParentElement + Styled>(
     row: E,
     cells: impl IntoIterator<Item = AnyElement>,
@@ -518,7 +539,7 @@ pub(crate) fn list_columns<E: ParentElement + Styled>(
     for (ix, cell) in cells.into_iter().enumerate() {
         let column = div().min_w_0().when(clip, |this| this.truncate()).child(cell);
         row = row.child(match ix.checked_sub(1).and_then(|ix| widths.get(ix)) {
-            Some(width) => column.w(px(*width)),
+            Some(width) => column.w(px(*width)).when(KEEP_WIDTH.contains(&ix), |this| this.flex_shrink_0()),
             None => column.flex_1().min_w(px(160.)),
         });
     }
@@ -531,6 +552,7 @@ pub(crate) fn hit_label(hit: &Hit, cx: &App) -> SharedString {
         Hit::Package { package, path, .. } => {
             tr!(cx, "hit.package", name = path.rsplit('/').next().unwrap_or(path), package = package)
         }
+        Hit::PackageFolder { package, folder } => tr!(cx, "hit.package_folder", folder = folder, package = package),
         Hit::Note(text) => tr!(cx, "hit.note", text = text.split_whitespace().collect::<Vec<_>>().join(" ")),
         Hit::Tag { name, file: None } => tr!(cx, "hit.tag", name = name),
         Hit::Tag { name, file: Some(file) } => tr!(cx, "hit.tag_in", name = name, file = file),

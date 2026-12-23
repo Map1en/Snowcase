@@ -25,15 +25,14 @@ fn read<T>(view: &Entity<LibraryView>, cx: &mut TestAppContext, read: impl FnOnc
 }
 
 #[gpui_kit::test]
-fn a_new_library_is_empty_with_one_default_folder(cx: &mut TestAppContext) {
+fn a_new_library_is_empty_and_offers_to_pick_a_folder(cx: &mut TestAppContext) {
     let Fixture { library, dir: _dir } = fixtures::empty();
     let (window, _) = open_library(library, cx);
 
     assert!(exists(window, "empty-state", cx));
     assert_eq!(count(window, "asset", cx), 0);
-    assert!(exists(window, "scope-folder-1", cx));
-    assert!(!exists(window, "scope-folder-2", cx));
-    assert!(exists(window, "add-root", cx));
+    assert!(!exists(window, "scope-folder-1", cx));
+    assert!(exists(window, "add-root", cx) && exists(window, "welcome-pick", cx));
 }
 
 #[gpui_kit::test]
@@ -50,6 +49,8 @@ fn adding_a_library_folder_scans_it_and_lists_it_on_the_left(cx: &mut TestAppCon
 
     assert_eq!(count(window, "asset", cx), 3);
     assert!(exists(window, "scope-root-1", cx));
+    click(window, "add-folder", cx);
+    press(window, "enter", cx);
     click(window, "scope-folder-1", cx);
     assert!(exists(window, "no-results", cx));
     click(window, "scope-root-1", cx);
@@ -227,7 +228,7 @@ fn the_plus_button_adds_a_folder(cx: &mut TestAppContext) {
 
     read(&view, cx, |_, library| {
         let names: Vec<_> = library.folder_tree().iter().map(|row| row.folder.name.clone()).collect();
-        assert_eq!(names, ["Default", "New collection 1", "New collection 2"]);
+        assert_eq!(names, ["New collection 1", "New collection 2"]);
     });
 }
 
@@ -1510,4 +1511,60 @@ fn a_new_search_starts_at_the_top_and_a_clicked_card_stays_in_view(cx: &mut Test
         view.refresh(cx);
     });
     assert!(exists(window, ("asset", 0usize), cx));
+}
+
+#[gpui_kit::test]
+fn a_collection_is_named_when_it_is_made_and_can_be_renamed_and_deleted(cx: &mut TestAppContext) {
+    let Fixture { library, dir: _dir } = fixtures::library(7, 3);
+    let (window, view) = open_library(library, cx);
+    let names = |cx: &mut TestAppContext| {
+        read(&view, cx, |_, library| library.folder_tree().iter().map(|row| row.folder.name.clone()).collect::<Vec<_>>())
+    };
+    let before = names(cx).len();
+
+    click(window, "add-folder", cx);
+    assert!(exists(window, "folder-rename", cx));
+    press(window, "backspace", cx);
+    type_into(window, "folder-rename", "Commission", cx);
+    press(window, "enter", cx);
+    assert!(!exists(window, "folder-rename", cx) && names(cx).contains(&"Commission".to_owned()));
+    let id = read(&view, cx, |_, library| library.folder_tree().iter().find(|row| row.folder.name == "Commission").unwrap().folder.id.0);
+
+    click(window, format!("scope-folder-{id}"), cx);
+    click(window, ("delete-folder", id as usize), cx);
+    assert_eq!(names(cx).len(), before);
+    view.read_with(cx, |view, _| assert_eq!(view.filter.scope, Scope::All));
+    click(window, "undo", cx);
+    assert!(names(cx).contains(&"Commission".to_owned()));
+}
+
+#[gpui_kit::test]
+fn with_automatic_lookups_off_only_the_item_the_user_asks_for_goes_to_booth(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::scanned(3);
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = asked.clone();
+    let fetch = move |url: &str, _: bool| {
+        log.lock().unwrap().push(url.to_owned());
+        Err(snowcase_booth::FetchError::Status { code: 404, retry_after: None })
+    };
+    let access = crate::library_store::BoothAccess {
+        fetch: std::sync::Arc::new(fetch),
+        start: std::time::Duration::ZERO,
+        floor: std::time::Duration::ZERO,
+        pictures: std::time::Duration::ZERO,
+    };
+    let (window, _view) = open(cx, |window, cx| {
+        let store = cx.new(|cx| {
+            let mut store = LibraryStore::new(Ok(library), cx);
+            store.set_booth(access);
+            store.look_up_by_itself(false, cx);
+            store
+        });
+        cx.new(|cx| LibraryView::new(store, window, cx))
+    });
+
+    click(window, ("asset", 0usize), cx);
+    assert!(asked.lock().unwrap().is_empty());
+    click(window, "look-up-again", cx);
+    assert_eq!(asked.lock().unwrap().len(), 1);
 }

@@ -34,7 +34,7 @@ fn a_seeded_library_covers_the_states_tests_rely_on() {
         .collect();
     assert_eq!(
         tree,
-        [("Default", 0), ("Avatars", 0), ("Kikyo", 1), ("Outfits", 0), ("Shaders", 0)]
+        [("Avatars", 0), ("Kikyo", 1), ("Outfits", 0), ("Shaders", 0)]
     );
     assert!(library.folder_tree().iter().all(|row| row.count > 0));
     assert!(!library.tag_counts().is_empty());

@@ -109,7 +109,7 @@ impl LibraryView {
             .child(
                 v_flex()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(180.))
                     .child(div().text_sm().font_semibold().truncate().child(item.title.clone()))
                     .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(card_meta(library, id))),
             )
@@ -119,6 +119,7 @@ impl LibraryView {
                         .id(("hit", ix))
                         .test_support()
                         .max_w(px(420.))
+                        .min_w_0()
                         .px_1p5()
                         .rounded_sm()
                         .text_xs()

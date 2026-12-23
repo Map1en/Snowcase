@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use gpui_kit::component::button::*;
+use gpui_kit::component::input::Input;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -66,17 +67,51 @@ impl LibraryView {
             .compact()
             .icon(IconName::Plus)
             .tooltip(tr!(cx, "folder.new"))
-            .on_click(cx.listener(|this, _, _, cx| this.add_folder(cx)));
+            .on_click(cx.listener(|this, _, window, cx| this.add_folder(false, window, cx)));
         let mut folders = filter_group(tr!(cx, "item.folders"), [add]);
         for row in library.folder_tree() {
-            folders = folders.child(self.nav_item(
-                format!("scope-folder-{}", row.folder.id.0).into(),
-                row.folder.name.clone().into(),
+            let (id, name) = (row.folder.id, row.folder.name.clone());
+            if self.renaming_folder == Some(id) {
+                folders = folders.child(Input::new(&self.folder_rename).id("folder-rename").small());
+                continue;
+            }
+            let group = SharedString::from(format!("folder-row-{}", id.0));
+            let item = self.nav_item(
+                format!("scope-folder-{}", id.0).into(),
+                name.clone().into(),
                 row.depth,
                 row.count,
-                Scope::Folder(row.folder.id),
+                Scope::Folder(id),
                 cx,
-            ));
+            );
+            let actions = h_flex()
+                .absolute()
+                .right_0()
+                .top_0()
+                .h_full()
+                .items_center()
+                .bg(theme.sidebar)
+                .opacity(0.)
+                .group_hover(group.clone(), |this| this.opacity(1.))
+                .child(
+                    Button::new(("rename-folder", id.0 as usize))
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::CaseSensitive)
+                        .tooltip(tr!(cx, "tags.rename"))
+                        .on_click(cx.listener(move |this, _, window, cx| this.start_folder_rename(id, &name, window, cx))),
+                )
+                .child(
+                    Button::new(("delete-folder", id.0 as usize))
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Close)
+                        .tooltip(tr!(cx, "folder.delete"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.edit(Edit::Folder, cx, move |library| library.delete_folder(id));
+                        })),
+                );
+            folders = folders.child(div().relative().group(group).child(item).child(actions));
         }
         column = column.child(folders).children(self.render_tag_nav(library, cx));
 
@@ -379,9 +414,12 @@ impl LibraryView {
         .detach();
     }
 
-    pub(crate) fn add_folder(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn add_folder(&mut self, with_chosen: bool, window: &mut Window, cx: &mut Context<Self>) {
         let locale = i18n::locale(cx);
-        self.edit(Edit::Folder, cx, move |library| {
+        let filed = if with_chosen { self.chosen.clone() } else { Default::default() };
+        let items: BTreeSet<ItemId> = filed.iter().map(|node| node.item_id).collect();
+        let items: Vec<ItemId> = items.into_iter().collect();
+        let added = move |library: &mut Library| {
             let taken: Vec<String> = library
                 .folder_tree()
                 .iter()
@@ -391,8 +429,42 @@ impl LibraryView {
                 .map(|n| rust_i18n::t!("folder.new_name", locale = locale, n = n).into_owned())
                 .find(|name| !taken.contains(&name.to_lowercase()))
                 .unwrap_or_default();
-            library.create_folder(None, &name)
+            let folder = library.create_folder(None, &name)?;
+            if let Some(folder) = folder {
+                library.put_all_in_folder(&items, folder)?;
+            }
+            Ok(folder.map(|folder| (folder, name)))
+        };
+        let added = self.store.update(cx, |store, cx| store.change(cx, move |library| library.undoable(Edit::Folder, added)));
+        cx.spawn_in(window, async move |this, cx| {
+            if let Some(Some((folder, name))) = added.await {
+                this.update_in(cx, |this, window, cx| {
+                    this.chosen.retain(|node| !filed.contains(node));
+                    this.start_folder_rename(folder, &name, window, cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn start_folder_rename(&mut self, folder: FolderId, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.renaming_folder = Some(folder);
+        self.folder_rename.update(cx, |input, cx| {
+            input.set_value(name.to_owned(), window, cx);
+            input.focus(window, cx);
+            input.select_all(window, cx);
         });
+        cx.notify();
+    }
+
+    pub(crate) fn finish_folder_rename(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = self.renaming_folder.take() else {
+            return;
+        };
+        let name = self.folder_rename.read(cx).value().trim().to_owned();
+        self.edit(Edit::Folder, cx, move |library| library.rename_folder(folder, &name));
+        cx.notify();
     }
 }
 

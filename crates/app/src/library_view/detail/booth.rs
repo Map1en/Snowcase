@@ -50,12 +50,28 @@ impl LibraryView {
                 .child(div().text_color(theme.muted_foreground).child(tr!(cx, "booth.maybe")))
                 .children(candidates.iter().enumerate().map(|(ix, card)| {
                     let booth_id = card.id.to_string();
-                    Button::new(("booth-candidate", ix))
-                        .outline()
-                        .xsmall()
-                        .label(format!("{} · {}", card.name, card.shop))
-                        .tooltip(tr!(cx, "booth.link_candidate"))
-                        .on_click(cx.listener(move |this, _, _, cx| this.link_booth(id, &booth_id, cx)))
+                    let page = format!("https://booth.pm/ja/items/{booth_id}");
+                    h_flex()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id(("open-candidate", ix))
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .cursor_pointer()
+                                .hover(|this| this.text_color(theme.primary).underline())
+                                .child(format!("{} · {}", card.name, card.shop))
+                                .on_click(move |_, _, cx| cx.open_url(&page)),
+                        )
+                        .child(
+                            Button::new(("booth-candidate", ix))
+                                .outline()
+                                .xsmall()
+                                .label(tr!(cx, "booth.is_this"))
+                                .tooltip(tr!(cx, "booth.link_candidate"))
+                                .on_click(cx.listener(move |this, _, _, cx| this.link_booth(id, &booth_id, cx))),
+                        )
                 })),
         )
     }

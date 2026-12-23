@@ -55,6 +55,7 @@ impl Filter {
 pub enum Hit {
     File(String),
     Package { file: String, package: String, path: String },
+    PackageFolder { package: String, folder: String },
     Tag { name: String, file: Option<String> },
     Attribute(String),
     Note(String),
@@ -161,6 +162,16 @@ impl Snapshot {
             && self.words_fit(item, wanted)
     }
 
+    pub fn relevance(&self, id: ItemId, search: &str, parts: &[Part]) -> u8 {
+        let needle = search.trim().to_lowercase();
+        match self.item(id) {
+            Some(item) if item.title.to_lowercase().contains(&needle) => 0,
+            _ if parts.iter().any(|part| part.stands_alone) => 1,
+            _ if !parts.is_empty() => 2,
+            _ => 3,
+        }
+    }
+
     pub fn hit(&self, id: ItemId, search: &str) -> Option<Hit> {
         let needle = search.trim().to_lowercase();
         let facts = self.facts.get(&id)?;
@@ -185,8 +196,14 @@ impl Snapshot {
                 own.into_iter().chain(inside).find_map(|(package, summary)| {
                     let mut matching = summary.paths.iter().zip(&summary.lower).filter(|(_, lower)| lower.contains(&needle));
                     let first = matching.next()?;
+                    let named = |lower: &str| base_name(lower).contains(&needle);
+                    if !named(first.1) && !matching.clone().any(|(_, lower)| named(lower)) {
+                        let folder = first.0.split('/').find(|folder| folder.to_lowercase().contains(&needle)).unwrap_or(first.0);
+                        return Some(Hit::PackageFolder { package: package.to_owned(), folder: folder.to_owned() });
+                    }
                     let (path, _) = std::iter::once(first)
                         .chain(matching)
+                        .filter(|(_, lower)| named(lower))
                         .find(|(_, lower)| lower.ends_with(".prefab"))
                         .unwrap_or(first);
                     Some(Hit::Package {

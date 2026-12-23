@@ -337,6 +337,13 @@ fn searching_finds_a_part_inside_a_package_and_says_where_it_is() {
     );
     let hair = library.items().iter().find(|item| item.title == "Hair").unwrap().id;
     assert_eq!(
+        library.hit(hair, "shop"),
+        Some(crate::snapshot::Hit::PackageFolder { package: "Hair.unitypackage".into(), folder: "Shop".into() }),
+        "a match in the path names the folder, not a file without the word"
+    );
+    let rank = |id, search: &str| library.relevance(id, search, &library.parts(id, &crate::snapshot::Filter::search(search)));
+    assert!(rank(hair, "hair") < rank(found[0].id, "tights") && rank(found[0].id, "tights") < rank(hair, "shop"));
+    assert_eq!(
         library.hit(hair, "hair.prefab"),
         Some(crate::snapshot::Hit::Package {
             file: "Hair.unitypackage".into(),
