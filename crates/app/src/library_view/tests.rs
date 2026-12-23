@@ -1620,3 +1620,44 @@ fn an_item_with_a_newer_release_is_marked_filtered_and_explained(cx: &mut TestAp
     click(window, "active-filter-updates", cx);
     assert_eq!(count(window, "asset", cx), 3);
 }
+
+#[gpui_kit::test]
+fn a_package_inside_a_zip_is_handed_to_unity_for_the_chosen_project(cx: &mut TestAppContext) {
+    use std::sync::{Arc, Mutex};
+
+    use snowcase_core::ingest::project::NotImported;
+
+    let (Fixture { mut library, dir: _dir }, assets) = fixtures::scanned(1);
+    let package = fixtures::unitypackage(&["Assets/Shop/Coat/Coat.prefab"]);
+    fixtures::write_zip(&assets.path().join("Coat.zip"), "Coat/Coat v1.unitypackage", &package);
+    let project = fixtures::unity_project();
+    library.add_projects(&[project.path().to_path_buf()]).unwrap();
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let (window, view) = open_library(library, cx);
+    let seen = sent.clone();
+    view.update(cx, |view, cx| {
+        view.store.update(cx, |store, _| {
+            store.set_unity(Some(Arc::new(move |project, package| {
+                let mut seen = seen.lock().unwrap();
+                seen.push((project.to_path_buf(), package.file_name().unwrap().to_owned(), std::fs::read(package).unwrap()));
+                if seen.len() == 1 { Ok(()) } else { Err(NotImported::OtherEditor) }
+            })))
+        })
+    });
+    assert_eq!(count(window, "asset", cx), 2);
+    let coat = (0..2usize).find(|ix| read(&view, cx, |view, library| library.item(view.rows[*ix]).unwrap().title == "Coat")).unwrap();
+    click(window, ("asset", coat), cx);
+    let project_id = read(&view, cx, |_, library| library.projects().next().unwrap().id.0 as usize);
+    assert!(!exists(window, "import-note", cx));
+
+    click(window, ("import", 0usize), cx);
+    click(window, ("import-into", project_id), cx);
+
+    let first = sent.lock().unwrap()[0].clone();
+    assert_eq!(first, (project.path().to_path_buf(), "Coat v1.unitypackage".into(), package));
+    view.read_with(cx, |view, _| assert_eq!(view.importing.as_ref().unwrap().result, Some(Ok(()))));
+    click(window, ("import-into", project_id), cx);
+    view.read_with(cx, |view, _| assert_eq!(view.importing.as_ref().unwrap().result, Some(Err(NotImported::OtherEditor))));
+    click(window, ("import", 0usize), cx);
+    assert!(!exists(window, "import-note", cx));
+}

@@ -46,6 +46,7 @@ impl LibraryView {
         let mut tree_rows = (0usize, 0usize);
         let mut list = section(tr!(cx, "item.files"));
         let mut package_rows = 0usize;
+        let can_import = self.store.read(cx).can_import();
         let files = library.files(id);
         let several = files.iter().filter(|file| file.file.extracted_from_blob_id.is_none()).count() > 1;
         for (ix, file) in files.into_iter().enumerate() {
@@ -122,7 +123,7 @@ impl LibraryView {
                                 })),
                         )
                     })
-                    .children(present.map(|path| {
+                    .children(present.clone().map(|path| {
                         Button::new(("reveal", ix))
                             .ghost()
                             .xsmall()
@@ -142,19 +143,28 @@ impl LibraryView {
                 let hit = hit_path.as_deref().filter(|path| summary.paths.iter().any(|own| own == path));
                 let open = self.open_nodes.contains(&node) || hit.is_some();
                 let text = format!("{} {}", if open { "▾" } else { "▸" }, package_label(member, summary, cx));
+                let source = present.as_ref().filter(|_| can_import && summary.error.is_none());
                 list = list.child(
-                    div()
-                        .id(("package", package_rows))
-                        .test_support()
-                        .pl_4()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .truncate()
-                        .cursor_pointer()
-                        .hover(|this| this.text_color(theme.foreground))
-                        .child(text)
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_node(node.clone(), cx))),
+                    h_flex()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id(("package", package_rows))
+                                .test_support()
+                                .flex_1()
+                                .min_w_0()
+                                .pl_4()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .truncate()
+                                .cursor_pointer()
+                                .hover(|this| this.text_color(theme.foreground))
+                                .child(text)
+                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_node(node.clone(), cx))),
+                        )
+                        .children(source.map(|_| self.import_button(package_rows, package.clone(), cx))),
                 );
+                list = list.children(source.and_then(|path| self.render_import(path, &package, library, cx)));
                 package_rows += 1;
                 if open {
                     let tree = Tree {

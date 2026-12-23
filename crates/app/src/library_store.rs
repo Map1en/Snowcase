@@ -15,11 +15,13 @@ use snowcase_core::library::{Library, Outcome, changed_projects, check_loose, co
 use snowcase_core::snapshot::Snapshot;
 
 use crate::utils::recycle::{Recycle, recycle_bin};
+use crate::utils::unity::{Import, unity};
 
 mod cleanup;
 mod lookup;
 mod purchases;
 mod tidy;
+mod unity;
 mod watch;
 
 pub use lookup::{BoothAccess, Halt};
@@ -98,6 +100,8 @@ pub struct LibraryStore {
     tidying: tidy::Tidying,
     cleaning: cleanup::Cleaning,
     recycle: Option<Recycle>,
+    unity: Option<Import>,
+    importing: bool,
     epoch: u64,
     restoring: bool,
     _writer: Option<Task<()>>,
@@ -121,6 +125,8 @@ impl LibraryStore {
             tidying: tidy::Tidying::default(),
             cleaning: cleanup::Cleaning::default(),
             recycle: recycle_bin(),
+            unity: unity(),
+            importing: false,
             epoch: 0,
             restoring: false,
             _writer: None,

@@ -7,6 +7,7 @@ use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui_kit::*;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use snowcase_core::ingest::project::forget_unpacked_packages;
 use snowcase_core::RootId;
 use snowcase_core::library::{below, comparable};
 
@@ -67,6 +68,7 @@ fn matters(path: &str, projects: &[String]) -> bool {
 
 impl LibraryStore {
     pub fn start_watching(&mut self, cx: &mut Context<Self>) {
+        cx.background_spawn(async { forget_unpacked_packages() }).detach();
         let (sender, mut events) = mpsc::unbounded();
         let heard = self.watching.heard.clone();
         let watcher = notify::recommended_watcher(move |event| {

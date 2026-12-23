@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{Read, Seek};
+use std::io::{Read, Seek, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -78,6 +78,10 @@ pub fn read_zip_member(reader: impl Read + Seek, member: &str, limit: u64) -> st
         entry.take(limit).read_to_end(&mut bytes)?;
         Ok(bytes)
     })
+}
+
+pub fn copy_zip_member(reader: impl Read + Seek, member: &str, into: &mut impl Write) -> std::io::Result<u64> {
+    with_member(reader, member, |mut entry| std::io::copy(&mut entry, into))
 }
 
 pub fn same_as_zip_members(reader: impl Read + Seek, wanted: &[(&str, &Path)], stop: &AtomicBool) -> std::io::Result<Vec<bool>> {

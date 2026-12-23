@@ -1,3 +1,5 @@
+use std::io::Write;
+use std::path::Path;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use fake::Fake;
@@ -53,6 +55,24 @@ pub fn unitypackage(paths: &[&str]) -> Vec<u8> {
     package_with(paths, None)
 }
 
+pub fn write_zip(path: &Path, member: &str, bytes: &[u8]) {
+    std::fs::create_dir_all(path.parent().expect("archive folder")).expect("create archive folder");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(path).expect("create archive"));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file(member, options).expect("add archive member");
+    zip.write_all(bytes).expect("write archive member");
+    zip.finish().expect("finish archive");
+}
+
+pub fn unity_project() -> tempfile::TempDir {
+    let project = tempfile::tempdir().expect("create project folder");
+    for folder in ["Assets", "ProjectSettings"] {
+        std::fs::create_dir(project.path().join(folder)).expect("create project folder");
+    }
+    std::fs::write(project.path().join("ProjectSettings/ProjectVersion.txt"), "m_EditorVersion: 2022.3.22f1").expect("write version");
+    project
+}
+
 pub fn unitypackage_with_previews(paths: &[&str]) -> Vec<u8> {
     package_with(paths, Some(PREVIEW))
 }
@@ -95,22 +115,13 @@ pub fn packages(count: usize) -> tempfile::TempDir {
 }
 
 pub fn on_disk() -> (Fixture, tempfile::TempDir) {
-    use std::io::Write;
     let assets = tempfile::tempdir().expect("create asset directory");
     let write = |rel_path: &str, bytes: &[u8]| {
         let path = assets.path().join(rel_path);
         std::fs::create_dir_all(path.parent().expect("file folder")).expect("create file folder");
         std::fs::write(path, bytes).expect("write file");
     };
-    let zip = |rel_path: &str, member: &str, bytes: &[u8]| {
-        let path = assets.path().join(rel_path);
-        std::fs::create_dir_all(path.parent().expect("archive folder")).expect("create archive folder");
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).expect("create archive"));
-        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-        zip.start_file(member, options).expect("add archive member");
-        zip.write_all(bytes).expect("write archive member");
-        zip.finish().expect("finish archive");
-    };
+    let zip = |rel_path: &str, member: &str, bytes: &[u8]| write_zip(&assets.path().join(rel_path), member, bytes);
     zip("Outfits/Coat_v1.0.zip", "Coat/Coat.unitypackage", b"old coat");
     write("Outfits/Coat_v1.0/Coat/Coat.unitypackage", b"old coat");
     zip("Outfits/Coat_v1.1.zip", "Coat/Coat.unitypackage", b"new coat");

@@ -4,12 +4,14 @@ mod license;
 mod note;
 mod package_tree;
 mod tags;
+mod unity;
 
 pub(crate) use booth::BoothStatus;
 pub(crate) use files::TreeNode;
 pub(crate) use license::{answer_label, item_label};
 #[cfg(test)]
 pub(crate) use note::NOTE_PAUSE;
+pub(crate) use unity::Importing;
 
 use std::path::Path;
 
