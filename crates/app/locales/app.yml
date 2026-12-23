@@ -2033,3 +2033,33 @@ purchases.failed:
   zh-TW: "沒能讀取購買紀錄：%{error}"
   ja: "購入履歴を読み込めませんでした：%{error}"
   ko: "구매 내역을 읽지 못했습니다: %{error}"
+filter.updates:
+  en: "New version available"
+  zh-CN: "有新版本"
+  zh-TW: "有新版本"
+  ja: "新しいバージョンあり"
+  ko: "새 버전 있음"
+booth.update:
+  en: "Version %{latest} is available, you have %{have}"
+  zh-CN: "有新版本 %{latest}，本地是 %{have}"
+  zh-TW: "有新版本 %{latest}，本機是 %{have}"
+  ja: "新しいバージョン %{latest} があります（手元は %{have}）"
+  ko: "새 버전 %{latest}이(가) 있습니다 (보유: %{have})"
+booth.update_badge:
+  en: "New %{latest}"
+  zh-CN: "新版 %{latest}"
+  zh-TW: "新版 %{latest}"
+  ja: "新版 %{latest}"
+  ko: "새 버전 %{latest}"
+booth.open_library:
+  en: "Open my BOOTH library"
+  zh-CN: "去 BOOTH 购买库下载"
+  zh-TW: "去 BOOTH 購買庫下載"
+  ja: "BOOTH のライブラリを開く"
+  ko: "BOOTH 라이브러리 열기"
+booth.update_tip:
+  en: "Based on your purchases as last read in Settings"
+  zh-CN: "根据上次在设置里读取的购买记录"
+  zh-TW: "根據上次在設定裡讀取的購買紀錄"
+  ja: "設定で最後に読み込んだ購入履歴に基づきます"
+  ko: "설정에서 마지막으로 읽은 구매 내역 기준입니다"

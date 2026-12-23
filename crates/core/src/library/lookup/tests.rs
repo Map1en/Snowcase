@@ -287,3 +287,35 @@ fn a_purchase_with_the_same_file_name_says_which_product_an_item_is() {
     assert_eq!(hint(&library, "Coat"), None);
     assert_eq!(hint(&library, "Other"), None);
 }
+
+#[test]
+fn an_update_is_offered_only_for_a_newer_release_of_the_same_file_that_is_not_here_yet() {
+    let names = ["Coat_v1.7.2", "Hat_v2.0", "Shoes_v1.0", "Shoes_v1.1", "Bag_v1.0", "Ring_v1.0", "Belt_v1.1"];
+    let files: Vec<(String, &[u8])> = names.iter().map(|name| (format!("{name}/{name}.unitypackage"), name.as_bytes())).collect();
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(path, bytes)| (path.as_str(), *bytes)).collect();
+    let (_data, _assets, mut library) = library_with(&files);
+    let sold = [
+        (1, &["Coat_v1.9.zip", "Coat_v1.10.6_20260101.zip", "Coat_Texture_v3.0.zip"][..]),
+        (2, &["Hat_v1.80.zip"]),
+        (3, &["Shoes_v1.1.zip"]),
+        (4, &["Bag_v2026.08.24.zip"]),
+        (5, &["Ring_v1.0.0.zip"]),
+    ];
+    let purchases = sold.map(|(id, files)| Purchase { id, files: files.iter().map(|file| (*file).to_owned()).collect() });
+    library.set_purchases(&purchases).unwrap();
+    assert_eq!(library.update_count(), 0);
+
+    for (prefix, product) in [("Coat", 1), ("Hat", 2), ("Shoes", 3), ("Bag", 4), ("Ring", 5), ("Belt", 6)] {
+        let ids: Vec<ItemId> = library.items().iter().filter(|item| item.title.starts_with(prefix)).map(|item| item.id).collect();
+        for id in ids {
+            library.link_booth(id, &StorePage::new(&listing(product, &[]).item, &[]), None, None).unwrap();
+        }
+    }
+
+    let coat = library.items().iter().find(|item| item.title.starts_with("Coat")).unwrap().id;
+    let update = library.update_of(coat).unwrap();
+    assert_eq!((update.have.as_str(), update.latest.as_str(), update.file.as_str()), ("1.7.2", "1.10.6", "Coat_v1.10.6_20260101.zip"));
+    assert_eq!(library.update_count(), 1);
+    library.set_purchases(&[]).unwrap();
+    assert_eq!(library.update_count(), 0);
+}

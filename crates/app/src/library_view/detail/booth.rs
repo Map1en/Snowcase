@@ -79,8 +79,7 @@ impl LibraryView {
     pub(crate) fn render_booth(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Div {
         if let Some((url, title)) = library.booth_page(id) {
             let url = url.to_owned();
-            return h_flex()
-                .flex_1()
+            let page = h_flex()
                 .min_w_0()
                 .gap_1()
                 .child(div().min_w_0().px_2().text_sm().truncate().child(title.to_owned()))
@@ -102,6 +101,28 @@ impl LibraryView {
                             this.edit(Edit::Booth, cx, move |library| library.unlink_booth(id));
                         })),
                 );
+            let muted = cx.theme().muted_foreground;
+            let update = library.update_of(id).map(|update| {
+                v_flex()
+                    .id("booth-update")
+                    .test_support()
+                    .px_2()
+                    .gap_1()
+                    .text_xs()
+                    .child(tr!(cx, "booth.update", latest = update.latest, have = update.have))
+                    .child(div().text_color(muted).child(update.file.clone()))
+                    .child(
+                        h_flex().child(
+                            Button::new("open-booth-library")
+                                .outline()
+                                .xsmall()
+                                .label(tr!(cx, "booth.open_library"))
+                                .tooltip(tr!(cx, "booth.update_tip"))
+                                .on_click(|_, _, cx| cx.open_url(&format!("{}library", booth::ACCOUNTS))),
+                        ),
+                    )
+            });
+            return v_flex().flex_1().min_w_0().gap_1().child(page).children(update);
         }
         let theme = cx.theme();
         v_flex()

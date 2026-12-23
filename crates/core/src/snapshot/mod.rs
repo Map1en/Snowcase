@@ -21,6 +21,7 @@ mod pictures;
 mod projects;
 mod query;
 mod tags;
+mod updates;
 
 pub use conditions::{Condition, Rule};
 pub use disk::{DiskMark, DiskMarks};
@@ -34,6 +35,7 @@ pub use projects::ProjectUse;
 pub(crate) use projects::{ProjectChecks, Uses, find_uses};
 pub use query::{Filter, Hit, Part, Scope, SortKey};
 pub use tags::TagUse;
+pub use updates::Update;
 
 pub struct FileView<'a> {
     pub file: &'a ItemFile,

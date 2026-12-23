@@ -121,7 +121,7 @@ static SEPARATORS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s_.\-]+").u
 static TAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)[_\- ]?v?\d+(\.\d+)+.*$").unwrap());
 static LOOSE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s_\-.()\[\]【】]+").unwrap());
 
-fn loose(text: &str) -> String {
+pub(crate) fn loose(text: &str) -> String {
     let normalized: String = text.nfkc().collect::<String>().to_lowercase();
     LOOSE.replace_all(&normalized, "").into_owned()
 }
@@ -137,7 +137,7 @@ pub fn query_of(title: &str) -> Option<String> {
     (key.chars().count() >= 3 && !key.chars().all(|c| c.is_ascii_digit())).then(|| text.to_owned())
 }
 
-fn download_name(name: &str) -> Option<&str> {
+pub(crate) fn download_name(name: &str) -> Option<&str> {
     name.rsplit(['/', '\\']).next().filter(|name| EXTENSION.is_match(name))
 }
 
@@ -154,6 +154,7 @@ fn same_download(local: &str, remote: &str) -> bool {
 
 #[derive(Debug, Default)]
 pub(crate) struct Purchases {
+    pub(crate) files: HashMap<u64, Vec<String>>,
     exact: HashMap<String, Option<u64>>,
     close: HashMap<String, Option<u64>>,
 }
@@ -172,6 +173,7 @@ impl Purchases {
                 };
                 known.entry(key).and_modify(|known| *known = known.filter(|known| *known == id)).or_insert(Some(id));
             }
+            purchases.files.entry(id).or_default().push(file);
         }
         purchases
     }

@@ -20,6 +20,11 @@ impl LibraryView {
         self.refresh(cx);
     }
 
+    fn toggle_updates(&mut self, cx: &mut Context<Self>) {
+        self.filter.updates = !self.filter.updates;
+        self.refresh(cx);
+    }
+
     fn toggle_unused(&mut self, cx: &mut Context<Self>) {
         self.filter.unused = !self.filter.unused;
         self.filter.project = None;
@@ -34,6 +39,7 @@ impl LibraryView {
     pub(crate) fn render_top_bar(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let active = self.active_filters();
+        let updates = self.store.read(cx).snapshot().map(|library| library.update_count());
         let select = |field: FilterField, id: &'static str, label: SharedString| {
             self.selects
                 .iter()
@@ -47,7 +53,8 @@ impl LibraryView {
         };
         let count = active.len() + self.filter.license.len() + usize::from(self.filter.unlinked) + usize::from(self.filter.maybe_on_booth) + usize::from(self.filter.attribute.is_some())
             + usize::from(self.filter.project.is_some())
-            + usize::from(self.filter.unused);
+            + usize::from(self.filter.unused)
+            + usize::from(self.filter.updates);
         let filter_label = if count == 0 {
             tr!(cx, "filter.more")
         } else {
@@ -183,6 +190,15 @@ impl LibraryView {
                                 .tooltip(tr!(cx, "action.remove"))
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_maybe(cx)))
                         }))
+                        .children(self.filter.updates.then(|| {
+                            Button::new("active-filter-updates")
+                                .compact()
+                                .small()
+                                .primary()
+                                .label(format!("{}  ×", tr!(cx, "filter.updates")))
+                                .tooltip(tr!(cx, "action.remove"))
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_updates(cx)))
+                        }))
                         .children(self.license_chips(cx)),
                 )
             })
@@ -230,6 +246,15 @@ impl LibraryView {
                                 .selected(self.filter.maybe_on_booth)
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_maybe(cx))),
                         )
+                        .children(updates.filter(|count| *count > 0 || self.filter.updates).map(|count| {
+                            Button::new("filter-updates")
+                                .ghost()
+                                .small()
+                                .label(format!("{} · {count}", tr!(cx, "filter.updates")))
+                                .tooltip(tr!(cx, "booth.update_tip"))
+                                .selected(self.filter.updates)
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_updates(cx)))
+                        }))
                         .when(self.store.read(cx).snapshot().is_some_and(|library| library.projects().next().is_some()), |this| {
                             this.child(
                                 Button::new("filter-unused")

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use snowcase_store::{Blob, BlobId, Item, ItemFile, ItemId, StoreKind, Tag, TagId};
 
 use super::tags::title_words;
+use super::updates::Update;
 use super::{PackageSummary, Snapshot};
 
 #[derive(Clone, Default)]
@@ -20,6 +21,7 @@ pub(crate) struct Index {
     pub(crate) covers: HashMap<ItemId, String>,
     pub(crate) words: HashMap<String, Vec<ItemId>>,
     pub(crate) shops: HashMap<String, Vec<ItemId>>,
+    pub(crate) updates: HashMap<ItemId, Update>,
 }
 
 const RECENT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
@@ -96,6 +98,7 @@ impl Snapshot {
             }
         }
         self.index.roots = roots;
+        self.index.updates = self.find_updates();
     }
 
     pub fn item(&self, id: ItemId) -> Option<&Item> {

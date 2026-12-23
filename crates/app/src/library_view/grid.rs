@@ -254,7 +254,21 @@ impl LibraryView {
                             .left_1()
                             .when(!choosing, |this| this.opacity(0.).group_hover(group, |this| this.opacity(1.)))
                             .child(self.render_choice(("choose", ix), item_node(id), cx)),
-                    ),
+                    )
+                    .children(library.update_of(id).map(|update| {
+                        div()
+                            .id(("update", ix))
+                            .test_support()
+                            .absolute()
+                            .top_1()
+                            .right_1()
+                            .px_1()
+                            .rounded_sm()
+                            .text_xs()
+                            .bg(theme.primary)
+                            .text_color(theme.primary_foreground)
+                            .child(tr!(cx, "booth.update_badge", latest = update.latest))
+                    })),
             )
             .child(
                 div()
@@ -452,7 +466,11 @@ impl LibraryView {
         let cells = [
             name.into_any_element(),
             shop.map_or_else(dash, SharedString::from).into_any_element(),
-            version.map_or_else(dash, |version| format!("v{version}").into()).into_any_element(),
+            match library.update_of(id) {
+                Some(update) => format!("{}→{}", update.have, update.latest).into(),
+                None => version.map_or_else(dash, |version| format!("v{version}").into()),
+            }
+            .into_any_element(),
             library.main_extension(id).map_or_else(dash, SharedString::from).into_any_element(),
             format_size(size).into_any_element(),
             library.booth_page(id).map_or_else(dash, |_| "✓".into()).into_any_element(),

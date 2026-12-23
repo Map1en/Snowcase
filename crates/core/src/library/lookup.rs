@@ -31,6 +31,15 @@ impl Snapshot {
         self.lookups_of(self.items().iter().rev())
     }
 
+    pub(crate) fn download_names(&self, id: ItemId) -> Vec<String> {
+        self.item_files(id)
+            .iter()
+            .flat_map(|file| [Some(&file.file_name), file.display_name.as_ref(), file.extracted_from_path.as_ref()])
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
     fn lookups_of<'a>(&'a self, items: impl IntoIterator<Item = &'a Item>) -> Vec<Lookup> {
         let decided: HashSet<ItemId> = self
             .catalog
@@ -49,14 +58,7 @@ impl Snapshot {
             .filter(|item| !decided.contains(&item.id))
             .filter_map(|item| {
                 let files = self.item_files(item.id);
-                let names: Vec<String> = files
-                    .iter()
-                    .flat_map(|file| {
-                        [Some(&file.file_name), file.display_name.as_ref(), file.extracted_from_path.as_ref()]
-                    })
-                    .flatten()
-                    .cloned()
-                    .collect();
+                let names = self.download_names(item.id);
                 let purchase = self.purchases.product_of(&names);
                 let hint = purchase
                     .or_else(|| files.iter().find_map(|file| hints.get(self.fingerprint(file.blob_id)?).copied()));
@@ -142,7 +144,9 @@ impl Library {
             .flat_map(|(id, files)| files.iter().map(move |file| (id, file.clone())))
             .collect();
         self.cache.replace_purchases(&files)?;
-        Arc::make_mut(&mut self.snapshot).purchases = Arc::new(purchases_of(files));
+        let snapshot = Arc::make_mut(&mut self.snapshot);
+        snapshot.purchases = Arc::new(purchases_of(files));
+        snapshot.reindex();
         let pending = self.snapshot.pending_lookups().into_iter();
         Ok(pending.filter(|lookup| lookup.purchased).map(|lookup| lookup.item_id).collect())
     }

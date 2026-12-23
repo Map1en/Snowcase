@@ -1569,3 +1569,29 @@ fn with_automatic_lookups_off_only_the_item_the_user_asks_for_goes_to_booth(cx: 
     click(window, "look-up-again", cx);
     assert_eq!(asked.lock().unwrap().len(), 1);
 }
+
+#[gpui_kit::test]
+fn an_item_with_a_newer_release_is_marked_filtered_and_explained(cx: &mut TestAppContext) {
+    use snowcase_booth::{BoothItem, Purchase};
+    use snowcase_core::library::StorePage;
+
+    let (Fixture { mut library, dir: _dir }, assets) = fixtures::scanned(2);
+    std::fs::write(assets.path().join("Coat_v1.0.unitypackage"), fixtures::unitypackage(&["Assets/Shop/Coat/Coat.prefab"])).unwrap();
+    library.scan_root(assets.path(), snowcase_core::ingest::names::CodePage::Other).unwrap();
+    let id = library.items().iter().find(|item| item.title.starts_with("Coat")).unwrap().id;
+    let item = BoothItem { id: 7, name: "Coat".into(), shop: "Shop".into(), url: "https://shop.booth.pm/items/7".into() };
+    library.link_booth(id, &StorePage::new(&item, &[]), None, None).unwrap();
+    library.set_purchases(&[Purchase { id: 7, files: vec!["Coat_v1.1.zip".into()] }]).unwrap();
+    let (window, view) = open_library(library, cx);
+    assert_eq!(count(window, "update", cx), 1);
+
+    click(window, "more-filters", cx);
+    click(window, "filter-updates", cx);
+
+    assert_eq!(count(window, "asset", cx), 1);
+    view.read_with(cx, |view, _| assert_eq!(view.rows, [id]));
+    click(window, ("asset", 0usize), cx);
+    assert!(exists(window, "booth-update", cx));
+    click(window, "active-filter-updates", cx);
+    assert_eq!(count(window, "asset", cx), 3);
+}
