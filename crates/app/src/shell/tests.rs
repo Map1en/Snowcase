@@ -186,6 +186,8 @@ fn files_are_sorted_into_folders_after_a_preview_and_moved_back(cx: &mut TestApp
     assert!(!exists(window, "tidy-back", cx));
     click(window, ("tidy-root", 1usize), cx);
     assert!(exists(window, ("tidy-move", 2usize), cx));
+    click(window, "tidy-all", cx);
+    click(window, "tidy-all", cx);
     click(window, ("tidy-pick", 0usize), cx);
     assert_eq!(inside(""), before, "a preview moves nothing");
 

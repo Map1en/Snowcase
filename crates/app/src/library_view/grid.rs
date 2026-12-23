@@ -126,10 +126,20 @@ impl LibraryView {
             )
     }
 
-    pub(crate) fn scroll_to_row(&self, ix: usize) {
+    fn columns(&self) -> usize {
         let usable = f32::from(self.grid_width) - GRID_PADDING * 2. + GRID_GAP;
-        let columns = ((usable / (CARD_WIDTH + GRID_GAP)).floor() as usize).max(1);
-        self.grid_scroll.scroll_to_item(if self.list_view { ix } else { ix / columns }, ScrollStrategy::Center);
+        ((usable / (CARD_WIDTH + GRID_GAP)).floor() as usize).max(1)
+    }
+
+    pub(crate) fn scroll_to_row(&self, ix: usize) {
+        self.grid_scroll.scroll_to_item(if self.list_view { ix } else { ix / self.columns() }, ScrollStrategy::Center);
+    }
+
+    fn card_to_keep_in_view(&mut self, width: Pixels) -> Option<usize> {
+        let before = self.columns();
+        self.grid_width = width;
+        let selected = self.selected.and_then(|id| self.rows.iter().position(|row| *row == id));
+        selected.filter(|_| self.columns() != before)
     }
 
     pub(crate) fn show_rows(&mut self, range: std::ops::Range<usize>, cx: &mut Context<Self>) {
@@ -145,11 +155,19 @@ impl LibraryView {
         let view = cx.entity().downgrade();
         canvas(
             move |bounds, _, cx| {
-                let resized = view.update(cx, |this, _| std::mem::replace(&mut this.grid_width, bounds.size.width) != bounds.size.width);
-                if resized.unwrap_or_default() {
+                let resized = view.update(cx, |this, _| {
+                    (this.grid_width != bounds.size.width).then(|| this.card_to_keep_in_view(bounds.size.width))
+                });
+                if let Ok(Some(kept)) = resized {
                     let view = view.clone();
                     cx.defer(move |cx| {
-                        view.update(cx, |_, cx| cx.notify()).ok();
+                        view.update(cx, |this, cx| {
+                            if let Some(ix) = kept {
+                                this.scroll_to_row(ix);
+                            }
+                            cx.notify();
+                        })
+                        .ok();
                     });
                 }
             },
@@ -164,8 +182,7 @@ impl LibraryView {
     }
 
     pub(crate) fn render_grid(&self, cx: &Context<Self>) -> AnyElement {
-        let usable = f32::from(self.grid_width) - GRID_PADDING * 2. + GRID_GAP;
-        let columns = ((usable / (CARD_WIDTH + GRID_GAP)).floor() as usize).max(1);
+        let columns = self.columns();
         let sizes = Rc::new(vec![
             size(self.grid_width, px(CARD_HEIGHT + GRID_GAP));
             self.rows.len().div_ceil(columns)

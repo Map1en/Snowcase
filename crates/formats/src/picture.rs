@@ -4,6 +4,8 @@ use image::error::{LimitError, LimitErrorKind};
 use image::{DynamicImage, ImageError, ImageDecoder, ImageFormat, ImageReader, ImageResult, Limits};
 
 const SIDE_LIMIT: u32 = 20_000;
+const SMALLEST_PREVIEW: u32 = 32 * 32;
+const SAME_COLOR: u8 = 12;
 const MEMORY_LIMIT: u64 = 1024 * 1024 * 1024;
 
 pub fn picture_mime(bytes: &[u8]) -> Option<&'static str> {
@@ -17,6 +19,16 @@ pub fn picture_mime(bytes: &[u8]) -> Option<&'static str> {
 
 pub fn shrink_picture(bytes: &[u8], side: u32) -> Result<Vec<u8>, String> {
     shrink(bytes, side).map_err(|error| error.to_string())
+}
+
+pub fn is_blank_preview(bytes: &[u8]) -> bool {
+    let Some(picture) = image::load_from_memory(bytes).ok().map(|picture| picture.into_rgba8()) else {
+        return false;
+    };
+    let pixels = picture.width() * picture.height();
+    let background = picture.get_pixel(0, 0);
+    let drawn = picture.pixels().filter(|pixel| pixel.0.iter().zip(background.0).any(|(a, b)| a.abs_diff(b) > SAME_COLOR)).count();
+    pixels >= SMALLEST_PREVIEW && drawn < pixels as usize / 200
 }
 
 fn shrink(bytes: &[u8], side: u32) -> ImageResult<Vec<u8>> {
@@ -48,6 +60,19 @@ fn shrink(bytes: &[u8], side: u32) -> ImageResult<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_with_next_to_nothing_on_it_is_blank() {
+        let preview = |drawn: u32| {
+            let paint = |x: u32, y: u32| if y * 128 + x >= 128 * 128 - drawn { image::Rgb([200, 180, 190]) } else { image::Rgb([82, 82, 82]) };
+            let mut bytes = Cursor::new(Vec::new());
+            image::RgbImage::from_fn(128, 128, paint).write_to(&mut bytes, ImageFormat::Png).unwrap();
+            bytes.into_inner()
+        };
+        assert!(is_blank_preview(&preview(0)) && is_blank_preview(&preview(20)));
+        assert!(!is_blank_preview(&preview(400)));
+        assert!(!is_blank_preview(b"not a picture"));
+    }
 
     #[test]
     fn a_large_picture_shrinks_to_fit_and_a_small_one_keeps_its_size() {

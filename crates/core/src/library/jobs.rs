@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use snowcase_formats::{
-    FileKind, PackageAsset, QUICK_SPAN, crc32, is_junk, list_unitypackage, list_zipped_unitypackage, pdf_text,
+    FileKind, PackageAsset, QUICK_SPAN, crc32, is_blank_preview, is_junk, list_unitypackage, list_zipped_unitypackage, pdf_text,
     quick_fingerprint, read_zip_member, shrink_picture,
 };
 use snowcase_store::{
@@ -82,7 +82,10 @@ pub fn run(work: Work) -> Outcome {
             Task::Package { member, thumbs, .. } => {
                 let reader = BufReader::new(file);
                 let mut unsaved = None;
-                let keep = |bytes: &[u8]| save_preview(thumbs, bytes).map_err(|error| unsaved = Some(error)).ok();
+                let keep = |bytes: &[u8]| match is_blank_preview(bytes) {
+                    true => None,
+                    false => save_preview(thumbs, bytes).map_err(|error| unsaved = Some(error)).ok(),
+                };
                 let assets = match member {
                     None => list_unitypackage(reader, keep),
                     Some(member) => list_zipped_unitypackage(reader, member, keep),

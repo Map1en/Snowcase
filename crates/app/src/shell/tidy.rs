@@ -48,6 +48,7 @@ impl Shell {
         h_flex()
             .id(("tidy-move", ix))
             .test_support()
+            .w_full()
             .h(px(ROW))
             .gap_3()
             .items_center()
@@ -104,10 +105,25 @@ impl Shell {
             .rounded_md()
             .border_1()
             .border_color(cx.theme().border)
-            .child(div().id("tidy-summary").test_support().text_sm().child(match count {
-                0 => tr!(cx, "tidy.nothing"),
-                _ => tr!(cx, "tidy.summary", items = chosen.len(), files = files),
-            }))
+            .child(
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .child(div().id("tidy-summary").test_support().text_sm().child(match count {
+                        0 => tr!(cx, "tidy.nothing"),
+                        _ => tr!(cx, "tidy.summary", items = chosen.len(), files = files),
+                    }))
+                    .children((count > 1).then(|| {
+                        let label = if chosen.is_empty() { tr!(cx, "batch.all") } else { tr!(cx, "tidy.none") };
+                        Button::new("tidy-all").outline().xsmall().label(label).on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(preview) = &mut this.tidy {
+                                let all = preview.plan.moves.iter().map(|item| item.item);
+                                preview.left_out = if preview.left_out.len() == preview.plan.moves.len() { HashSet::new() } else { all.collect() };
+                            }
+                            cx.notify();
+                        }))
+                    })),
+            )
             .child(rows.h(px(ROW * count.min(ROWS_SHOWN) as f32)))
             .children(skipped)
             .child(

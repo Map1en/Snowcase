@@ -1097,6 +1097,24 @@ tidy.forget:
   zh-TW: 檔案留在現在的位置，不再保留這次記錄
   ja: ファイルは今の場所のままにして、この記録を消す
   ko: 파일은 지금 위치에 두고 이 기록을 지움
+tidy.none:
+  en: "Select none"
+  zh-CN: "全不选"
+  zh-TW: "全不選"
+  ja: "選択をすべて外す"
+  ko: "모두 선택 해제"
+project.show_all:
+  en: "Show all %{count}"
+  zh-CN: "显示全部 %{count} 个"
+  zh-TW: "顯示全部 %{count} 個"
+  ja: "%{count} 件すべて表示"
+  ko: "%{count}개 모두 보기"
+project.show_less:
+  en: "Show less"
+  zh-CN: "收起"
+  zh-TW: "收起"
+  ja: "折りたたむ"
+  ko: "접기"
 batch.all:
   en: Select all
   zh-CN: 全选这些

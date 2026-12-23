@@ -11,6 +11,7 @@ use crate::i18n::tr;
 use crate::library_view::{format_size, project_name};
 
 const COPIES_LISTED: usize = 200;
+const PROJECTS_LISTED: usize = 6;
 
 impl Shell {
     fn add_projects(&mut self, cx: &mut Context<Self>) {
@@ -44,7 +45,9 @@ impl Shell {
             return div();
         };
         let counts = library.project_counts();
-        let rows = library.projects().map(|project| {
+        let count = library.projects().count();
+        let shown = if self.all_projects || count <= PROJECTS_LISTED { count } else { PROJECTS_LISTED };
+        let rows = library.projects().take(shown).map(|project| {
             let (id, path) = (project.id, project.path.clone());
             let scan = library.project_scan(id);
             let about = match scan {
@@ -109,6 +112,13 @@ impl Shell {
                 false => tr!(cx, "project.about"),
             }))
             .children(rows)
+            .children((count > PROJECTS_LISTED).then(|| {
+                let label = if self.all_projects { tr!(cx, "project.show_less") } else { tr!(cx, "project.show_all", count = count) };
+                h_flex().child(Button::new("all-projects").ghost().small().label(label).on_click(cx.listener(|this, _, _, cx| {
+                    this.all_projects = !this.all_projects;
+                    cx.notify();
+                })))
+            }))
     }
 
     pub(super) fn render_tools(&self, cx: &Context<Self>) -> AnyElement {

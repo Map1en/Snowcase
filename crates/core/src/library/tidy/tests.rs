@@ -294,3 +294,11 @@ fn a_product_folder_that_is_named_like_its_shop_stays_whole() {
     let report = disk.scan();
     assert_eq!((report.new_items, report.new_files), (0, 2));
 }
+
+#[test]
+fn an_existing_folder_keeps_its_spelling() {
+    let mut disk = Disk::new(&[("mochi/notes/readme.txt", b"mine".to_vec()), ("mochi/notes/Bag.unitypackage", package("Mochi", "Bag")), ("Hat.unitypackage", package("Mochi", "Hat"))]);
+    assert_eq!(disk.run(5).last(), Some(&Moved::Done));
+    assert_eq!(disk.scan().moved, 0, "the library writes the folder as the disk does");
+    assert!(disk.recorded().contains(&"mochi/Hat/Hat.unitypackage".to_owned()));
+}

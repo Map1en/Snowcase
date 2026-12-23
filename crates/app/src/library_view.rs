@@ -113,6 +113,7 @@ pub struct LibraryView {
     grid_width: Pixels,
     visible: std::ops::Range<usize>,
     grid_scroll: VirtualListScrollHandle,
+    listed: Option<(Filter, SortKey, bool)>,
     search: Entity<InputState>,
     tag_input: Entity<InputState>,
     folder_input: Entity<InputState>,
@@ -357,6 +358,7 @@ impl LibraryView {
             grid_width: px(0.),
             visible: 0..0,
             grid_scroll: VirtualListScrollHandle::new(),
+            listed: None,
             search,
             tag_input,
             folder_input,
@@ -584,6 +586,11 @@ impl LibraryView {
         self.outside = self.outside.min(library.loose_files().len());
         self.viewer = self.viewer.take().filter(|viewer| library.item(viewer.item).is_some());
         self.visible = 0..0;
+        let listed = Some((self.filter.clone(), self.sort, self.reversed));
+        if self.listed != listed {
+            self.listed = listed;
+            self.grid_scroll.scroll_to_item(0, ScrollStrategy::Top);
+        }
         let order = self.rows.clone();
         self.store.update(cx, |store, _| store.set_lookup_order(order));
         cx.notify();

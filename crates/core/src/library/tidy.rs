@@ -144,6 +144,13 @@ impl Snapshot {
             }
         }
         plan.shared = shared.len();
+        let mut spelled: HashMap<String, String> = HashMap::new();
+        for location in self.catalog.locations.iter().filter(|location| location.root_id == Some(root)) {
+            for (end, _) in location.rel_path.match_indices('/').take(2) {
+                let folder = &location.rel_path[..end];
+                spelled.entry(comparable(folder)).or_insert_with(|| folder.to_owned());
+            }
+        }
         for (id, mut files) in paths.into_iter().filter(|(id, _)| !shared.contains(id)) {
             let Some(item) = self.item(id) else {
                 continue;
@@ -161,6 +168,9 @@ impl Snapshot {
                 n += 1;
             }
             let there = comparable(&to);
+            let (shop, name) = to.split_once('/').unwrap_or_default();
+            let shop = spelled.entry(comparable(shop)).or_insert_with(|| shop.to_owned()).clone();
+            let to = spelled.entry(there.clone()).or_insert_with(|| format!("{shop}/{name}")).clone();
             files.retain(|path| below(&comparable(path), &there).is_none());
             if files.is_empty() {
                 continue;

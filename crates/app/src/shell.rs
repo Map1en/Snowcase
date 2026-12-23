@@ -25,6 +25,7 @@ pub struct Shell {
     settings: settings::Settings,
     no_projects_found: bool,
     tidy: Option<tidy::Preview>,
+    all_projects: bool,
     library_view: Entity<LibraryView>,
 }
 
@@ -49,6 +50,7 @@ impl Shell {
             settings: settings::Settings::default(),
             no_projects_found: false,
             tidy: None,
+            all_projects: false,
             library_view: cx.new(|cx| LibraryView::new(store, window, cx)),
         }
     }

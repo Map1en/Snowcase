@@ -11,5 +11,5 @@ pub use digest::{QUICK_SPAN, crc32, quick_fingerprint};
 pub use kind::{FileKind, HEADER_LEN, detect_kind, guess_kind};
 pub use package::{PackageAsset, list_unitypackage};
 pub use pdf::pdf_text;
-pub use picture::{picture_mime, shrink_picture};
+pub use picture::{is_blank_preview, picture_mime, shrink_picture};
 pub use rar::list_rar;

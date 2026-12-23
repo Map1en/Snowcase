@@ -1489,3 +1489,25 @@ fn an_attribute_is_added_filtered_by_its_name_and_removed_by_its_cross(cx: &mut 
     assert_eq!(count(window, "asset", cx), 1);
     assert!(exists(window, "remove-tag-1", cx), "looking for a tag does not take it off");
 }
+
+#[gpui_kit::test]
+fn a_new_search_starts_at_the_top_and_a_clicked_card_stays_in_view(cx: &mut TestAppContext) {
+    let Fixture { library, dir: _dir } = fixtures::library(7, 90);
+    let (window, view) = open_library(library, cx);
+    exists(window, ("asset", 0usize), cx);
+    view.update(cx, |view, cx| {
+        view.scroll_to_row(60);
+        cx.notify();
+    });
+    assert!(!exists(window, ("asset", 0usize), cx) && exists(window, ("asset", 60usize), cx));
+
+    click(window, ("asset", 60usize), cx);
+    assert!(exists(window, "detail", cx) && exists(window, ("asset", 60usize), cx));
+    click(window, ("asset", 60usize), cx);
+
+    view.update(cx, |view, cx| {
+        view.reversed = !view.reversed;
+        view.refresh(cx);
+    });
+    assert!(exists(window, ("asset", 0usize), cx));
+}
