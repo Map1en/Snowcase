@@ -305,6 +305,26 @@ impl Library {
         self.write_facets(node, key, FacetOrigin::User, values)
     }
 
+    pub fn add_attribute(&mut self, id: ItemId, key: FacetKey, value: &str) -> Result<(), StoreError> {
+        let value = match key {
+            FacetKey::Version => value.trim().trim_start_matches(['v', 'V']).trim_start(),
+            _ => value.trim(),
+        };
+        if value.is_empty() {
+            return Ok(());
+        }
+        let node = item_node(id);
+        let several = key == FacetKey::Target;
+        let mut values: Vec<FacetValue> = self
+            .facets(&node, key)
+            .into_iter()
+            .filter(|facet| several && facet.value.to_lowercase() != value.to_lowercase())
+            .map(|facet| FacetValue { value: facet.value, target_item_id: facet.target_item_id })
+            .collect();
+        values.push(FacetValue { value: value.to_owned(), target_item_id: None });
+        self.set_user_facets(&node, key, &values)
+    }
+
     pub fn remove_facet(
         &mut self,
         node: &FacetNode,

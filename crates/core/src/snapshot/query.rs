@@ -28,6 +28,7 @@ pub struct Filter {
     pub tag: Option<TagId>,
     pub unlinked: bool,
     pub maybe_on_booth: bool,
+    pub attribute: Option<(FacetKey, String)>,
     pub license: Vec<LicenseCondition>,
     pub conditions: Vec<ConditionId>,
 }
@@ -151,6 +152,7 @@ impl Snapshot {
             && (!filter.maybe_on_booth || self.may_be_on_booth(item.id))
             && filter.shop.as_ref().is_none_or(|shop| facts.shop.as_ref() == Some(shop))
             && filter.tag.is_none_or(|tag| facts.all_tags.contains(&tag))
+            && filter.attribute.as_ref().is_none_or(|wanted| facts.attributes.contains(wanted))
             && self.license_fit(item.id, filter).is_some()
             && self.words_fit(item, wanted)
     }
@@ -281,6 +283,10 @@ impl Snapshot {
     pub fn main_extension(&self, id: ItemId) -> Option<String> {
         let name = shown_name(self.main_file(id)?);
         name.rsplit_once('.').map(|(_, extension)| extension.to_uppercase())
+    }
+
+    pub fn attribute_values(&self, key: FacetKey) -> impl Iterator<Item = &String> {
+        self.facts.values().flat_map(|facts| &facts.attributes).filter(move |(known, _)| *known == key).map(|(_, value)| value)
     }
 
     pub fn shops(&self) -> Vec<(String, usize)> {

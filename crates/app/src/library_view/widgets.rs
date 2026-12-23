@@ -23,6 +23,22 @@ pub(crate) fn removable(id: String, label: impl Into<SharedString>, light: bool,
     if light { button.ghost() } else { button.outline() }
 }
 
+pub(crate) fn chip(name: Button, remove: String, light: bool, cx: &App) -> (Div, Button) {
+    let theme = cx.theme();
+    let frame = h_flex()
+        .rounded_md()
+        .border_1()
+        .border_color(if light { transparent_black() } else { theme.border })
+        .child(name.ghost().compact().small().tooltip(tr!(cx, "action.show_same")));
+    let remove = Button::new(SharedString::from(remove))
+        .ghost()
+        .compact()
+        .xsmall()
+        .icon(IconName::Close)
+        .tooltip(tr!(cx, "action.remove"));
+    (frame, remove)
+}
+
 pub(crate) fn badge(text: impl Into<SharedString>, theme: &Theme) -> Div {
     div()
         .px_1p5()

@@ -869,7 +869,8 @@ impl Store {
             "UPDATE OR IGNORE facet SET item_id = ?1
              WHERE item_id = ?2 AND (blob_id IS NOT NULL OR (origin = 'user' AND NOT EXISTS (
                  SELECT 1 FROM facet AS kept
-                 WHERE kept.item_id = ?1 AND kept.blob_id IS NULL AND kept.key = facet.key AND kept.origin = 'user')))",
+                 WHERE kept.item_id = ?1 AND kept.blob_id IS NULL AND kept.key = facet.key AND kept.origin = 'user'
+                     AND kept.removed = 0 AND kept.key <> 'target')))",
             "UPDATE OR IGNORE node_tag SET item_id = ?1 WHERE item_id = ?2",
             "INSERT OR IGNORE INTO item_folder (item_id, folder_id) SELECT ?1, folder_id FROM item_folder WHERE item_id = ?2",
             "UPDATE item_source SET item_id = ?1 WHERE item_id = ?2",

@@ -14,6 +14,8 @@ pub(crate) use note::NOTE_PAUSE;
 use std::path::Path;
 
 use gpui_kit::component::button::*;
+use gpui_kit::component::input::Input;
+use gpui_kit::component::select::Select;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Snapshot, item_node};
@@ -158,22 +160,93 @@ impl LibraryView {
             let mut cell = h_flex().flex_1().min_w_0().flex_wrap().gap_1().items_center();
             for (ix, value) in values {
                 let label = if key == FacetKey::Version { format!("v{value}") } else { value.clone() };
-                cell = cell.child(removable(format!("remove-attribute-{ix}"), label, true, cx).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        let value = value.clone();
-                        this.edit(Edit::Attribute, cx, move |library| library.remove_facet(&item_node(id), key, &value));
-                    }),
-                ));
+                let wanted = value.clone();
+                let name = Button::new(("filter-by-attribute", ix))
+                    .label(label)
+                    .on_click(cx.listener(move |this, _, window, cx| this.show_attribute(key, &wanted, window, cx)));
+                let (frame, remove) = chip(name, format!("remove-attribute-{ix}"), true, cx);
+                cell = cell.child(frame.child(remove.on_click(cx.listener(move |this, _, _, cx| {
+                    let value = value.clone();
+                    this.edit(Edit::Attribute, cx, move |library| library.remove_facet(&item_node(id), key, &value));
+                }))));
             }
             if let Some(shop) = shop {
-                cell = cell.child(div().px_2().text_sm().child(shop));
+                let wanted = shop.clone();
+                cell = cell.child(
+                    Button::new("filter-by-shop")
+                        .ghost()
+                        .compact()
+                        .small()
+                        .label(shop)
+                        .tooltip(tr!(cx, "action.show_same"))
+                        .on_click(cx.listener(move |this, _, window, cx| this.show_attribute(FacetKey::Shop, &wanted, window, cx))),
+                );
             }
             rows = rows.child(attribute_row(tr!(cx, label), cell, theme));
         }
         if let Some(summary) = self.license_summary(id, library, cx) {
             rows = rows.child(attribute_row(tr!(cx, "license.label"), summary, theme));
         }
-        section(tr!(cx, "item.attributes")).child(rows.child(attribute_row("BOOTH".into(), self.render_booth(id, library, cx), theme)))
+        let rows = rows.child(attribute_row("BOOTH".into(), self.render_booth(id, library, cx), theme));
+        section(tr!(cx, "item.attributes")).child(rows).child(self.render_new_attribute(cx))
+    }
+
+    fn render_new_attribute(&self, cx: &Context<Self>) -> Div {
+        if !self.adding_attribute {
+            let open = Button::new("add-attribute")
+                .ghost()
+                .xsmall()
+                .icon(IconName::Plus)
+                .label(tr!(cx, "attribute.add"))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.adding_attribute = true;
+                    this.attribute_value.update(cx, |input, cx| input.set_value("", window, cx));
+                    this.attribute_key.update(cx, |select, cx| select.set_selected_index(None, window, cx));
+                    cx.notify();
+                }));
+            return h_flex().child(open);
+        }
+        h_flex()
+            .gap_2()
+            .items_center()
+            .child(div().w(px(110.)).child(Select::new(&self.attribute_key).id("attribute-key").placeholder(tr!(cx, "attribute.which")).small()))
+            .child(div().flex_1().min_w_0().child(Input::new(&self.attribute_value).id("attribute-value").small()))
+            .child(Button::new("attribute-cancel").ghost().xsmall().icon(IconName::Close).on_click(cx.listener(|this, _, _, cx| {
+                this.adding_attribute = false;
+                cx.notify();
+            })))
+    }
+
+    pub(crate) fn save_attribute(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = self.attribute_key.read(cx).selected_value();
+        let key = picked.and_then(|picked| ATTRIBUTE_ROWS.iter().find(|(key, _)| key.as_str() == picked)).map(|(key, _)| *key);
+        let value = self.attribute_value.read(cx).value().trim().to_owned();
+        let (Some(id), Some(key)) = (self.selected, key.filter(|_| !value.is_empty())) else {
+            return;
+        };
+        self.adding_attribute = false;
+        self.attribute_value.update(cx, |input, cx| input.set_value("", window, cx));
+        self.edit(Edit::Attribute, cx, move |library| library.add_attribute(id, key, &value));
+        cx.notify();
+    }
+
+    pub(crate) fn show_attribute(&mut self, key: FacetKey, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.disk = None;
+        self.tag_manager = None;
+        self.filter.scope = snowcase_core::snapshot::Scope::All;
+        let library = self.store.read(cx).snapshot();
+        let is_shop = key == FacetKey::Shop
+            && self.selected.zip(library).and_then(|(id, library)| library.facts(id)?.shop.as_deref()) == Some(value);
+        if is_shop {
+            self.pick_filter(FilterField::Shop, Some(value.to_owned()), window, cx);
+        } else {
+            self.filter.attribute = Some((key, value.to_owned()));
+            self.refresh(cx);
+        }
+    }
+
+    pub(crate) fn attribute_choices(cx: &App) -> Vec<Choice> {
+        ATTRIBUTE_ROWS.iter().map(|(key, label)| Choice { value: key.as_str().to_owned(), title: tr!(cx, *label) }).collect()
     }
 }
 

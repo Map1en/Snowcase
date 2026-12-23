@@ -23,7 +23,7 @@ use gpui_kit::*;
 use snowcase_core::ingest::files::{collect_files, inspect_file};
 use snowcase_core::library::{Edit, Library, below, comparable};
 use snowcase_core::snapshot::{Filter, Part, Scope, SortKey};
-use snowcase_core::{FacetNode, FolderId, ItemId, StoreError, TagId};
+use snowcase_core::{FacetKey, FacetNode, FolderId, ItemId, StoreError, TagId};
 
 use crate::i18n::{Locale, tr};
 use crate::library_store::{LibraryChanged, LibraryStore};
@@ -127,6 +127,9 @@ pub struct LibraryView {
     viewer: Option<viewer::Viewer>,
     viewer_focus: FocusHandle,
     focus: FocusHandle,
+    adding_attribute: bool,
+    attribute_key: Choices,
+    attribute_value: Entity<InputState>,
     tag_find: Entity<InputState>,
     tag_rename: Entity<InputState>,
     selects: Vec<(FilterField, Choices)>,
@@ -193,6 +196,8 @@ impl LibraryView {
         let tag_input = cx.new(|cx| InputState::new(window, cx));
         let folder_input = cx.new(|cx| InputState::new(window, cx));
         let booth_input = cx.new(|cx| InputState::new(window, cx));
+        let attribute_key = cx.new(|cx| SelectState::new(Self::attribute_choices(cx), None, window, cx));
+        let attribute_value = cx.new(|cx| InputState::new(window, cx));
         let tag_find = cx.new(|cx| InputState::new(window, cx));
         let tag_rename = cx.new(|cx| InputState::new(window, cx));
         let note_input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6));
@@ -262,6 +267,11 @@ impl LibraryView {
                 if let (InputEvent::PressEnter { .. }, Some(id)) = (event, this.selected) {
                     let text = input.read(cx).value().to_string();
                     this.link_booth(id, &text, cx);
+                }
+            }),
+            cx.subscribe_in(&attribute_value, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.save_attribute(window, cx);
                 }
             }),
             cx.subscribe_in(&tag_find, window, |this, _, event, _, cx| {
@@ -361,6 +371,9 @@ impl LibraryView {
             viewer: None,
             viewer_focus: cx.focus_handle(),
             focus: cx.focus_handle(),
+            adding_attribute: false,
+            attribute_key,
+            attribute_value,
             tag_find,
             tag_rename,
             selects,
@@ -403,6 +416,7 @@ impl LibraryView {
             (&self.booth_input, "booth.placeholder"),
             (&self.batch_input, "batch.tags"),
             (&self.tag_find, "tags.find"),
+            (&self.attribute_value, "attribute.value"),
             (&self.condition_name, "condition.name"),
             (&self.condition_words, "condition.words"),
         ] {
@@ -486,6 +500,8 @@ impl LibraryView {
             .map(|row| Choice { value: row.folder.id.0.to_string(), title: row.folder.name.clone().into() })
             .collect();
         self.batch_folder.update(cx, |select, cx| select.set_items(folders, window, cx));
+        let items = Self::attribute_choices(cx);
+        self.attribute_key.update(cx, |select, cx| select.set_items(items, window, cx));
         let items = license_filter::license_item_choices(cx);
         self.license_item.update(cx, |select, cx| select.set_items(items, window, cx));
         for (field, items) in choices {
@@ -543,6 +559,8 @@ impl LibraryView {
         let Some(library) = self.store.read(cx).snapshot() else {
             return;
         };
+        let known = |(key, value): &(FacetKey, String)| library.attribute_values(*key).any(|known| known == value);
+        self.filter.attribute = self.filter.attribute.take().filter(known);
         self.rows = library
             .query(&self.filter, self.sort)
             .into_iter()
@@ -684,6 +702,7 @@ impl LibraryView {
             self.open_nodes.clear();
             self.license_choice = 0;
             self.booth_status = None;
+            self.adding_attribute = false;
             self.booth_input.update(cx, |input, cx| input.set_value("", window, cx));
         }
         self.selected = id;

@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::i18n::tr;
+use crate::library_view::detail::ATTRIBUTE_ROWS;
 use crate::library_view::*;
 
 impl LibraryView {
@@ -37,7 +38,7 @@ impl LibraryView {
                         .child(Select::new(state).id(id).placeholder(label).cleanable(true).small())
                 })
         };
-        let count = active.len() + self.filter.license.len() + usize::from(self.filter.unlinked) + usize::from(self.filter.maybe_on_booth);
+        let count = active.len() + self.filter.license.len() + usize::from(self.filter.unlinked) + usize::from(self.filter.maybe_on_booth) + usize::from(self.filter.attribute.is_some());
         let filter_label = if count == 0 {
             tr!(cx, "filter.more")
         } else {
@@ -128,6 +129,19 @@ impl LibraryView {
                                 .label(format!("{}  ×", tr!(cx, "filter.unlinked")))
                                 .tooltip(tr!(cx, "action.remove"))
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_unlinked(cx)))
+                        }))
+                        .children(self.filter.attribute.as_ref().map(|(key, value)| {
+                            let label = ATTRIBUTE_ROWS.iter().find(|(known, _)| known == key).map_or("item.attributes", |(_, label)| *label);
+                            Button::new("active-filter-attribute")
+                                .compact()
+                                .small()
+                                .primary()
+                                .label(format!("{}: {value}  ×", tr!(cx, label)))
+                                .tooltip(tr!(cx, "action.remove"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.filter.attribute = None;
+                                    this.refresh(cx);
+                                }))
                         }))
                         .children(self.filter.maybe_on_booth.then(|| {
                             Button::new("active-filter-maybe")

@@ -887,6 +887,30 @@ undo.root:
   zh-TW: 移除來源目錄
   ja: ソースフォルダーの取り外し
   ko: 소스 폴더 제거
+action.show_same:
+  en: Show everything with this
+  zh-CN: 筛出所有带这个的
+  zh-TW: 篩出所有帶這個的
+  ja: これが付いたものを表示
+  ko: 이것이 붙은 항목 보기
+attribute.add:
+  en: Attribute
+  zh-CN: 属性
+  zh-TW: 屬性
+  ja: 属性
+  ko: 속성
+attribute.which:
+  en: Which
+  zh-CN: 哪一项
+  zh-TW: 哪一項
+  ja: 項目
+  ko: 항목
+attribute.value:
+  en: Value, then Enter
+  zh-CN: 内容，回车
+  zh-TW: 內容，按 Enter
+  ja: 内容を入力して Enter
+  ko: 값 입력 후 Enter
 batch.all:
   en: Select all
   zh-CN: 全选这些

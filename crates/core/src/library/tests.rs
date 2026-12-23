@@ -616,3 +616,36 @@ fn tags_from_similar_items_are_suggested_first() {
     assert_eq!(names(winter), ["Leather", "Popular"]);
     assert_eq!(names(hair), ["Popular", "Leather"]);
 }
+
+#[test]
+fn an_attribute_the_user_adds_replaces_the_old_value_and_only_fits_take_several() {
+    let (_dir, mut library) = sample();
+    let gloves = id_of(&library, "Gloves");
+    library.set_auto_facets(&item_node(gloves), FacetKey::Version, &[facet("1.0")]).unwrap();
+    library.add_attribute(gloves, FacetKey::Version, " v1.1 ").unwrap();
+    for name in ["Mafuyu", "Kikyo", "mafuyu", " "] {
+        library.add_attribute(gloves, FacetKey::Target, name).unwrap();
+    }
+
+    let values = |key| library.facets(&item_node(gloves), key).into_iter().map(|facet| facet.value).collect::<Vec<_>>();
+    assert_eq!(values(FacetKey::Version), ["1.1"]);
+    assert_eq!(values(FacetKey::Target), ["Kikyo", "mafuyu"]);
+    library.set_auto_facets(&item_node(gloves), FacetKey::Version, &[facet("1.2")]).unwrap();
+    assert_eq!(values_of(&library, gloves), ["1.1"], "reading the files again does not take it back");
+    let wanted = Filter { attribute: Some((FacetKey::Target, "Kikyo".into())), ..Filter::default() };
+    assert_eq!(titles(&library.query(&wanted, SortKey::Name)), ["Gloves"]);
+
+    let hair = id_of(&library, "Hair");
+    library.add_attribute(hair, FacetKey::Target, "Manuka").unwrap();
+    library.add_attribute(hair, FacetKey::Version, "2.0").unwrap();
+    library.remove_facet(&item_node(gloves), FacetKey::Version, "1.1").unwrap();
+    library.merge_items(gloves, hair).unwrap();
+    let mut fits = library.facets(&item_node(gloves), FacetKey::Target).into_iter().map(|facet| facet.value).collect::<Vec<_>>();
+    fits.sort();
+    assert_eq!(fits, ["Kikyo", "Manuka", "mafuyu"], "both items' values come together");
+    assert_eq!(values_of(&library, gloves), ["2.0"]);
+}
+
+fn values_of(library: &Library, id: ItemId) -> Vec<String> {
+    library.facets(&item_node(id), FacetKey::Version).into_iter().map(|facet| facet.value).collect()
+}

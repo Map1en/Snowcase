@@ -1455,3 +1455,37 @@ fn edits_are_undone_one_by_one_from_the_status_bar_or_the_keyboard(cx: &mut Test
     click(window, "undo", cx);
     read(&view, cx, |_, library| assert_eq!((library.items().len(), library.roots().len()), (3, 1)));
 }
+
+#[gpui_kit::test]
+fn an_attribute_is_added_filtered_by_its_name_and_removed_by_its_cross(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::scanned(3);
+    let (window, view) = open_library(library, cx);
+    click(window, ("asset", 0usize), cx);
+    click(window, "add-attribute", cx);
+    choose(window, "attribute-key", 1, cx);
+    type_into(window, "attribute-value", "Kikyo", cx);
+    press(window, "enter", cx);
+    assert!(!exists(window, "attribute-value", cx));
+
+    click(window, "add-attribute", cx);
+    type_into(window, "attribute-value", "half typed", cx);
+    click(window, ("asset", 1usize), cx);
+    click(window, "add-attribute", cx);
+    view.read_with(cx, |view, cx| assert_eq!(view.attribute_value.read(cx).value(), ""));
+    click(window, ("asset", 0usize), cx);
+    click(window, "scope-unsorted", cx);
+    click(window, ("filter-by-attribute", 0usize), cx);
+    assert_eq!(count(window, "asset", cx), 1);
+    read(&view, cx, |view, _| assert_eq!(view.filter.scope, Scope::All));
+    assert!(exists(window, "active-filter-attribute", cx));
+    click(window, "remove-attribute-0", cx);
+    assert_eq!(count(window, "asset", cx), 3, "a filter nothing carries any more goes away");
+    click(window, "undo", cx);
+    read(&view, cx, |_, library| assert_eq!(library.attribute_values(snowcase_core::FacetKey::Target).count(), 1));
+
+    type_into(window, "tag-input", "winter", cx);
+    press(window, "enter", cx);
+    click(window, "filter-by-tag-1", cx);
+    assert_eq!(count(window, "asset", cx), 1);
+    assert!(exists(window, "remove-tag-1", cx), "looking for a tag does not take it off");
+}

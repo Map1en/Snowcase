@@ -40,12 +40,17 @@ impl LibraryView {
         let own = library.tags_on(&node);
         let tags = h_flex().flex_wrap().gap_1().items_center().children(own.iter().map(|tag| {
             let (tag_id, node) = (tag.id, node.clone());
-            removable(format!("remove-tag-{}", tag_id.0), format!("#{}", tag.name), false, cx).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    let node = node.clone();
-                    this.edit(Edit::Tag, cx, move |library| library.untag(&node, tag_id));
-                }),
-            )
+            let name = Button::new(SharedString::from(format!("filter-by-tag-{}", tag_id.0)))
+                .label(format!("#{}", tag.name))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.filter.tag = None;
+                    this.show_tag(tag_id, window, cx);
+                }));
+            let (frame, remove) = chip(name, format!("remove-tag-{}", tag_id.0), false, cx);
+            frame.child(remove.on_click(cx.listener(move |this, _, _, cx| {
+                let node = node.clone();
+                this.edit(Edit::Tag, cx, move |library| library.untag(&node, tag_id));
+            })))
         }));
         let draft = self.tag_input.read(cx).value();
         let suggestions: Vec<(String, usize)> = library
