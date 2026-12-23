@@ -1,6 +1,8 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
 
-use snowcase_store::{BlobId, FacetKey, ItemId};
+use snowcase_formats::FileKind;
+use snowcase_store::{BlobId, FacetKey, ItemId, LocationState};
 
 use super::Snapshot;
 use crate::disk::natural_cmp;
@@ -19,10 +21,43 @@ pub struct ExtractedCopy {
     pub title: String,
     pub files: usize,
     pub size: i64,
+    pub cleanable: i64,
     pub path: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopySource {
+    pub archive: PathBuf,
+    pub files: Vec<(String, PathBuf)>,
+    pub size: i64,
+}
+
 impl Snapshot {
+    pub fn copies_from_zips(&self, id: ItemId) -> Vec<CopySource> {
+        let present = |blob: BlobId| {
+            let locations = self.index.locations.get(&blob).into_iter().flatten().map(|ix| &self.catalog.locations[*ix]);
+            locations.filter(|location| location.state == LocationState::Present && location.root_id.is_some()).map(|location| self.location_path(location))
+        };
+        let mut sources: BTreeMap<BlobId, CopySource> = BTreeMap::new();
+        for file in self.item_files(id) {
+            let (Some(archive), Some(member)) = (file.extracted_from_blob_id, &file.extracted_from_path) else {
+                continue;
+            };
+            if self.blob(file.blob_id).is_some_and(|blob| FileKind::from(blob.kind) == FileKind::Archive) {
+                continue;
+            }
+            let Some(zip) = present(archive).find(|path| path.to_lowercase().ends_with(".zip")) else {
+                continue;
+            };
+            let source = sources.entry(archive).or_insert_with(|| CopySource { archive: PathBuf::from(zip), files: Vec::new(), size: 0 });
+            for path in present(file.blob_id) {
+                source.files.push((member.clone(), PathBuf::from(path)));
+                source.size += self.blob(file.blob_id).map_or(0, |blob| blob.size);
+            }
+        }
+        sources.into_values().filter(|source| !source.files.is_empty()).collect()
+    }
+
     pub fn extracted_copies(&self) -> Vec<ExtractedCopy> {
         let mut copies: Vec<ExtractedCopy> = self
             .items()
@@ -32,7 +67,8 @@ impl Snapshot {
                 let locations = self.index.locations.get(&files.first()?.blob_id)?;
                 let path = self.location_path(&self.catalog.locations[*locations.first()?]);
                 let size = files.iter().filter_map(|file| self.blob(file.blob_id)).map(|blob| blob.size).sum();
-                Some(ExtractedCopy { item: item.id, title: item.title.clone(), files: files.len(), size, path })
+                let cleanable = self.copies_from_zips(item.id).iter().map(|source| source.size).sum();
+                Some(ExtractedCopy { item: item.id, title: item.title.clone(), files: files.len(), size, cleanable, path })
             })
             .collect();
         copies.sort_by_key(|copy| std::cmp::Reverse(copy.size));

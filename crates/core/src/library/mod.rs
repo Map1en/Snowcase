@@ -10,6 +10,7 @@ use crate::ingest::vn3::PARSER_VERSION;
 use crate::snapshot::{Condition, GalleryPicture, Licenses, PackageSummary, Snapshot, record};
 
 mod backup;
+mod cleanup;
 mod edit;
 mod jobs;
 mod lookup;
@@ -21,6 +22,7 @@ mod tidy;
 mod undo;
 
 pub use backup::{Export, finish_export};
+pub use cleanup::{CheckedCopies, check_copies, remove_empty_folders};
 pub use edit::{Picture, StorePage};
 pub use jobs::{Done, Outcome, Task, Work, run};
 pub use projects::{ProjectChanges, changed_projects};

@@ -14,6 +14,9 @@ use snowcase_core::ingest::project::{ReadError, read_project};
 use snowcase_core::library::{Library, Outcome, changed_projects, check_loose, comparable, finish_export, ScanReport, Work, run};
 use snowcase_core::snapshot::Snapshot;
 
+use crate::utils::recycle::{Recycle, recycle_bin};
+
+mod cleanup;
 mod lookup;
 mod tidy;
 mod watch;
@@ -90,6 +93,8 @@ pub struct LibraryStore {
     lookups: lookup::Lookups,
     watching: watch::Watching,
     tidying: tidy::Tidying,
+    cleaning: cleanup::Cleaning,
+    recycle: Option<Recycle>,
     epoch: u64,
     restoring: bool,
     _writer: Option<Task<()>>,
@@ -110,6 +115,8 @@ impl LibraryStore {
             lookups: lookup::Lookups::default(),
             watching: watch::Watching::default(),
             tidying: tidy::Tidying::default(),
+            cleaning: cleanup::Cleaning::default(),
+            recycle: recycle_bin(),
             epoch: 0,
             restoring: false,
             _writer: None,
@@ -298,6 +305,9 @@ impl LibraryStore {
                     this.scanning.waiting = more;
                     return;
                 }
+                if this.start_queued_cleaning(cx) {
+                    return;
+                }
                 this.start_background(cx);
                 this.start_lookup(cx);
             })
@@ -331,6 +341,7 @@ impl LibraryStore {
         }
         self.background = Background::default();
         self.lookups.forget_progress();
+        self.cleaning.queued.clear();
         let restored = self.write(cx, move |library| Ok(library.restore(&source)));
         self.restoring = true;
         cx.spawn(async move |this, cx| {

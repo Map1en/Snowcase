@@ -205,3 +205,39 @@ fn files_are_sorted_into_folders_after_a_preview_and_moved_back(cx: &mut TestApp
     assert_eq!(inside(""), before);
     assert!(!exists(window, "tidy-back", cx));
 }
+
+#[gpui_kit::test]
+fn extracted_copies_go_to_the_recycle_bin_only_after_picking_and_confirming(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, assets) = fixtures::on_disk();
+    let copy = assets.path().join("Outfits/Coat_v1.0/Coat/Coat.unitypackage");
+    let (window, view) = open(cx, |window, cx| cx.new(|cx| Shell::new(Ok(library), None, window, cx)));
+    let removed = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let list = removed.clone();
+    view.update(cx, |shell, cx| {
+        shell.store.update(cx, |store, _| {
+            store.set_recycle(Some(std::sync::Arc::new(move |files: &[std::path::PathBuf]| {
+                files.iter().for_each(|file| std::fs::remove_file(file).unwrap());
+                list.lock().unwrap().extend(files.to_vec());
+                Ok(())
+            })))
+        })
+    });
+
+    click(window, "nav-tools", cx);
+    assert!(exists(window, "clean-copies", cx));
+    click(window, "clean-copies", cx);
+    assert!(!cx.has_pending_prompt(), "nothing is picked at first");
+    click(window, "pick-copies", cx);
+    click(window, "clean-copies", cx);
+    cx.simulate_prompt_answer("Cancel");
+    exists(window, "tools", cx);
+    assert!(copy.exists());
+
+    click(window, "clean-copies", cx);
+    view.update(cx, |shell, cx| shell.store.update(cx, |store, cx| store.scan(None, cx)));
+    cx.simulate_prompt_answer("Move to the recycle bin");
+    assert!(exists(window, "copies-state", cx) && !exists(window, ("copy-item", 0usize), cx));
+    assert_eq!(removed.lock().unwrap().len(), 1);
+    assert!(!copy.exists() && !assets.path().join("Outfits/Coat_v1.0").exists());
+    assert!(assets.path().join("Outfits/Coat_v1.0.zip").exists());
+}

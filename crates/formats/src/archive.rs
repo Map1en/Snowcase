@@ -1,10 +1,15 @@
+use std::fs::File;
 use std::io::{Read, Seek};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use encoding_rs::SHIFT_JIS;
 use sevenz_rust2::{Archive, Password};
 use zip::ZipArchive;
 
 use crate::package::{PackageAsset, list_unitypackage};
+
+const COMPARED: usize = 256 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchiveEntry {
@@ -73,6 +78,48 @@ pub fn read_zip_member(reader: impl Read + Seek, member: &str, limit: u64) -> st
         entry.take(limit).read_to_end(&mut bytes)?;
         Ok(bytes)
     })
+}
+
+pub fn same_as_zip_members(reader: impl Read + Seek, wanted: &[(&str, &Path)], stop: &AtomicBool) -> std::io::Result<Vec<bool>> {
+    let mut archive = ZipArchive::new(reader).map_err(std::io::Error::other)?;
+    let mut same = vec![false; wanted.len()];
+    for index in 0..archive.len() {
+        let name = match archive.by_index_raw(index) {
+            Ok(entry) => decode_name(entry.name_raw()).replace('\\', "/"),
+            Err(_) => continue,
+        };
+        for (at, (member, path)) in wanted.iter().enumerate() {
+            if *member == name {
+                let entry = archive.by_index(index).map_err(std::io::Error::other);
+                same[at] = entry.and_then(|entry| same_content(entry, File::open(path)?, stop)).unwrap_or(false);
+            }
+        }
+    }
+    Ok(same)
+}
+
+fn same_content(mut a: impl Read, mut b: impl Read, stop: &AtomicBool) -> std::io::Result<bool> {
+    let (mut left, mut right) = (vec![0; COMPARED], vec![0; COMPARED]);
+    loop {
+        let (read, other) = (fill(&mut a, &mut left)?, fill(&mut b, &mut right)?);
+        if left[..read] != right[..other] || stop.load(Ordering::Relaxed) {
+            return Ok(false);
+        }
+        if read < COMPARED {
+            return Ok(true);
+        }
+    }
+}
+
+fn fill(reader: &mut impl Read, buffer: &mut [u8]) -> std::io::Result<usize> {
+    let mut read = 0;
+    while read < buffer.len() {
+        match reader.read(&mut buffer[read..])? {
+            0 => break,
+            count => read += count,
+        }
+    }
+    Ok(read)
 }
 
 fn with_member<R: Read + Seek, T>(

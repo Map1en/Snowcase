@@ -780,11 +780,11 @@ tools.no_copies:
   ja: 展開したコピーはありません。
   ko: 압축을 푼 사본이 없습니다.
 tools.copies_about:
-  en: "%{count} items have an archive that was also extracted, taking up %{size} twice. They are only listed here, nothing is deleted."
-  zh-CN: "%{count} 件商品的压缩包另外解压过，重复占用 %{size}。这里只列出来，不会删除。"
-  zh-TW: "%{count} 件商品的壓縮檔另外解壓過，重複佔用 %{size}。這裡只列出來，不會刪除。"
-  ja: "%{count} 件の商品でアーカイブが展開済みで、%{size} が重複しています。一覧にするだけで削除はしません。"
-  ko: "상품 %{count}개의 압축 파일이 따로 풀려 있어 %{size}를 중복으로 차지합니다. 목록만 보여 주고 삭제하지 않습니다."
+  en: "%{count} items have an archive that was also extracted, taking up %{size} twice."
+  zh-CN: "%{count} 个商品有压缩包又解压了一份，重复占用 %{size}。"
+  zh-TW: "%{count} 個商品有壓縮檔又解壓了一份，重複佔用 %{size}。"
+  ja: "%{count} 商品は圧縮ファイルと展開済みコピーの両方があり、%{size} を二重に使っています。"
+  ko: "상품 %{count}개가 압축 파일과 압축 해제 사본을 모두 갖고 있어 %{size}를 중복으로 차지합니다."
 file.split:
   en: Split off
   zh-CN: 拆出
@@ -1115,6 +1115,66 @@ project.show_less:
   zh-TW: "收起"
   ja: "折りたたむ"
   ko: "접기"
+copies.clean:
+  en: "Move %{count} to the recycle bin (%{size})"
+  zh-CN: "把 %{count} 个移到回收站（%{size}）"
+  zh-TW: "把 %{count} 個移到資源回收筒（%{size}）"
+  ja: "%{count} 件をごみ箱へ（%{size}）"
+  ko: "%{count}개를 휴지통으로 (%{size})"
+copies.confirm:
+  en: "Move the extracted copies of %{count} items to the recycle bin?"
+  zh-CN: "把 %{count} 个商品的解压副本移到回收站？"
+  zh-TW: "把 %{count} 個商品的解壓副本移到資源回收筒？"
+  ja: "%{count} 商品の展開済みコピーをごみ箱に移しますか？"
+  ko: "상품 %{count}개의 압축 해제 사본을 휴지통으로 옮길까요?"
+copies.confirm_detail:
+  en: "The archives stay. Every file is first compared byte by byte with the one in its archive; anything that differs is left alone. Space is freed once you empty the recycle bin."
+  zh-CN: "压缩包不动。每个文件会先和压缩包里的逐字节比对，不一样的不动。清空回收站后才真正腾出空间。"
+  zh-TW: "壓縮檔不動。每個檔案會先和壓縮檔裡的逐位元組比對，不一樣的不動。清空資源回收筒後才真正騰出空間。"
+  ja: "圧縮ファイルはそのまま残ります。各ファイルを圧縮ファイルの中身と 1 バイトずつ比べ、違うものには触れません。ごみ箱を空にすると容量が空きます。"
+  ko: "압축 파일은 그대로 둡니다. 각 파일을 압축 파일의 내용과 바이트 단위로 비교하고, 다른 파일은 건드리지 않습니다. 휴지통을 비워야 공간이 확보됩니다."
+copies.go:
+  en: "Move to the recycle bin"
+  zh-CN: "移到回收站"
+  zh-TW: "移到資源回收筒"
+  ja: "ごみ箱に移す"
+  ko: "휴지통으로"
+copies.running:
+  en: "Comparing and moving %{done} / %{total}"
+  zh-CN: "正在比对和移动 %{done} / %{total}"
+  zh-TW: "正在比對和移動 %{done} / %{total}"
+  ja: "比較して移動中 %{done} / %{total}"
+  ko: "비교하고 옮기는 중 %{done} / %{total}"
+copies.done:
+  en: "%{count} files were removed"
+  zh-CN: "移走了 %{count} 个文件"
+  zh-TW: "移走了 %{count} 個檔案"
+  ja: "%{count} ファイルを取り除きました"
+  ko: "파일 %{count}개를 치웠습니다"
+copies.queued:
+  en: "Starts when the scan is done"
+  zh-CN: "等扫描结束就开始"
+  zh-TW: "等掃描結束就開始"
+  ja: "スキャンが終わりしだい始めます"
+  ko: "검색이 끝나면 시작합니다"
+copies.kept:
+  en: "Left alone because they differ from the archive or could not be moved:"
+  zh-CN: "这些和压缩包里的不一样或没移动成，留在原处："
+  zh-TW: "這些和壓縮檔裡的不一樣或沒移動成，留在原處："
+  ja: "圧縮ファイルと違う、または移動できなかったため残したもの:"
+  ko: "압축 파일과 다르거나 옮기지 못해 그대로 둔 것:"
+copies.not_zip:
+  en: "Only copies from zip files can be compared"
+  zh-CN: "只能核对 zip 解压出来的副本"
+  zh-TW: "只能核對 zip 解壓出來的副本"
+  ja: "比較できるのは zip のコピーだけです"
+  ko: "zip에서 나온 사본만 비교할 수 있습니다"
+action.stop:
+  en: "Stop"
+  zh-CN: "停止"
+  zh-TW: "停止"
+  ja: "停止"
+  ko: "중지"
 batch.all:
   en: Select all
   zh-CN: 全选这些

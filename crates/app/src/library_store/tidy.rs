@@ -43,8 +43,7 @@ impl LibraryStore {
         self.tidying.failed.push(error.unwrap_or_else(|| "the library could not be written".to_owned()));
     }
 
-    fn hold_scans(&mut self, total: usize, cx: &mut Context<Self>) {
-        self.tidying = Tidying { running: true, total, ..Tidying::default() };
+    pub(super) fn hold_scans(&mut self, cx: &mut Context<Self>) {
         self.scanning.running = true;
         self.scanning.everything = true;
         if self.background.progress.running {
@@ -53,13 +52,17 @@ impl LibraryStore {
         cx.notify();
     }
 
-    fn release_scans(&mut self, cx: &mut Context<Self>) {
-        self.tidying.running = false;
-        self.tidying.finished = true;
+    pub(super) fn release_scans(&mut self, cx: &mut Context<Self>) {
         self.scanning.running = false;
         let next = (!self.scanning.waiting.is_empty()).then(|| self.scanning.waiting.remove(0));
         self.scan(next, cx);
         self.scanning.again = !self.scanning.waiting.is_empty();
+    }
+
+    fn finish_tidying(&mut self, cx: &mut Context<Self>) {
+        self.tidying.running = false;
+        self.tidying.finished = true;
+        self.release_scans(cx);
         self.find_last_moves(cx);
     }
 
@@ -67,7 +70,8 @@ impl LibraryStore {
         if !self.can_tidy() || moves.is_empty() || self.is_offline(root) {
             return;
         }
-        self.hold_scans(moves.len(), cx);
+        self.tidying = Tidying { running: true, total: moves.len(), ..Tidying::default() };
+        self.hold_scans(cx);
         let epoch = self.epoch;
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |now| i64::try_from(now.as_millis()).unwrap_or(i64::MAX));
         let planned = moves.clone();
@@ -114,7 +118,7 @@ impl LibraryStore {
                     kept.await;
                 }
             }
-            this.update(cx, |this, cx| this.release_scans(cx)).ok();
+            this.update(cx, |this, cx| this.finish_tidying(cx)).ok();
         })
         .detach();
     }
@@ -130,7 +134,8 @@ impl LibraryStore {
         let Some(log) = self.tidying.last.clone().filter(|_| self.can_tidy()) else {
             return;
         };
-        self.hold_scans(log.items, cx);
+        self.tidying = Tidying { running: true, total: log.items, ..Tidying::default() };
+        self.hold_scans(cx);
         let done = log.items;
         let back = self.change(cx, move |library| library.untidy(&log));
         cx.spawn(async move |this, cx| {
@@ -141,7 +146,7 @@ impl LibraryStore {
                     Some(failed) => this.tidying.failed = failed,
                     None => this.note_failure(),
                 }
-                this.release_scans(cx);
+                this.finish_tidying(cx);
             })
             .ok();
         })

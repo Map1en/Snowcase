@@ -1,13 +1,16 @@
+use std::collections::HashSet;
+
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use snowcase_core::StoreError;
+use snowcase_core::{ItemId, StoreError};
 use snowcase_core::library::Library;
 
 use crate::i18n::tr;
 use crate::library_store::{BoothAccess, LibraryStore};
 use crate::library_view::LibraryView;
 
+mod copies;
 mod settings;
 mod tidy;
 mod tools;
@@ -26,6 +29,7 @@ pub struct Shell {
     no_projects_found: bool,
     tidy: Option<tidy::Preview>,
     all_projects: bool,
+    picked_copies: HashSet<ItemId>,
     library_view: Entity<LibraryView>,
 }
 
@@ -51,6 +55,7 @@ impl Shell {
             no_projects_found: false,
             tidy: None,
             all_projects: false,
+            picked_copies: HashSet::new(),
             library_view: cx.new(|cx| LibraryView::new(store, window, cx)),
         }
     }
