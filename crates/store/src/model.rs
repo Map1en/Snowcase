@@ -106,6 +106,11 @@ text_enum!(LocationState {
     Missing => "missing",
 });
 
+text_enum!(LinkedBy {
+    User => "user",
+    Auto => "auto",
+});
+
 text_enum!(ImageOrigin {
     User => "user",
     Store => "store",
@@ -172,6 +177,7 @@ pub struct Item {
     pub title: String,
     pub note: String,
     pub cover_media: Option<String>,
+    pub cover_small: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -194,6 +200,7 @@ pub struct ItemSource {
     pub title: Option<String>,
     pub author: Option<String>,
     pub account: Option<String>,
+    pub linked_by: LinkedBy,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Queryable, Selectable)]

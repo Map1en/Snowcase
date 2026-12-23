@@ -6,7 +6,7 @@ use snowcase_core::StoreError;
 use snowcase_core::library::Library;
 
 use crate::i18n::{self, LOCALES, tr};
-use crate::library_store::LibraryStore;
+use crate::library_store::{BoothAccess, LibraryStore};
 use crate::library_view::LibraryView;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,10 +24,17 @@ pub struct Shell {
 impl Shell {
     pub fn new(
         library: Result<Library, StoreError>,
+        booth: Option<BoothAccess>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let store = cx.new(|cx| LibraryStore::new(library, cx));
+        let store = cx.new(|cx| {
+            let mut store = LibraryStore::new(library, cx);
+            if let Some(booth) = booth {
+                store.set_booth(booth);
+            }
+            store
+        });
         Self {
             page: Page::Library,
             library_view: cx.new(|cx| LibraryView::new(store, window, cx)),

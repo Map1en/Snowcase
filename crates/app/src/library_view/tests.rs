@@ -3,7 +3,7 @@ use snowcase_core::FacetKey;
 use snowcase_core::library::Library;
 use snowcase_core::snapshot::{Filter, Scope, SortKey, item_node};
 use snowcase_testing::fixtures::{self, Fixture};
-use snowcase_testing::ui::{activate, choose, clear, click, count, drag_by, drop_paths, exists, open, press, scroll_down, type_into, width};
+use snowcase_testing::ui::{activate, advance, choose, clear, click, count, drag_by, drop_paths, exists, open, press, scroll_down, type_into, width};
 
 use super::LibraryView;
 use crate::i18n;
@@ -415,7 +415,7 @@ fn a_linked_item_shows_its_booth_page_shop_and_cover(cx: &mut TestAppContext) {
         url: "https://shop.booth.pm/items/7".into(),
     };
     let picture = snowcase_core::library::Picture { bytes: b"not really a jpeg".to_vec(), mime: "image/jpeg".into() };
-    library.link_booth(id, &booth, Some(&picture)).unwrap();
+    library.link_booth(id, &booth, Some(&picture), None).unwrap();
     let (window, view) = open_library(library, cx);
     let ix = read(&view, cx, |view, _| view.rows.iter().position(|row| *row == id).unwrap());
 
@@ -468,7 +468,7 @@ fn unlinked_items_are_marked_and_have_their_own_view(cx: &mut TestAppContext) {
         shop: "Sample Shop".into(),
         url: "https://shop.booth.pm/items/7".into(),
     };
-    library.link_booth(id, &booth, None).unwrap();
+    library.link_booth(id, &booth, None, None).unwrap();
     let (window, view) = open_library(library, cx);
     let linked = read(&view, cx, |view, _| view.rows.iter().position(|row| *row == id).unwrap());
     assert!(!exists(window, ("unlinked", linked), cx));
@@ -562,4 +562,193 @@ fn a_license_filter_drops_only_items_whose_license_clearly_says_no(cx: &mut Test
     assert!(!exists(window, ("active-filter-license", 0usize), cx));
     assert_eq!(count(window, "asset", cx), 1);
     assert!(!exists(window, ("hit", 0usize), cx));
+}
+
+fn open_with_booth(library: Library, site: Vec<(String, Vec<u8>)>, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<LibraryView>) {
+    use snowcase_booth::{FetchError, Fetched};
+
+    let site: std::collections::HashMap<String, Vec<u8>> = site.into_iter().collect();
+    let fetch = move |url: &str, _referer: bool| match site.get(url) {
+        Some(bytes) => Ok(Fetched { bytes: bytes.clone(), mime: "image/jpeg".into() }),
+        None => Err(FetchError::Status { code: 404, retry_after: None }),
+    };
+    open_with_fetch(library, fetch, cx)
+}
+
+fn open_with_fetch(
+    library: Library,
+    fetch: impl Fn(&str, bool) -> Result<snowcase_booth::Fetched, snowcase_booth::FetchError> + Send + Sync + 'static,
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, Entity<LibraryView>) {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use crate::library_store::BoothAccess;
+
+    let access = BoothAccess { fetch: Arc::new(fetch), start: Duration::ZERO, floor: Duration::ZERO, pictures: Duration::ZERO };
+    open(cx, |window, cx| {
+        let store = cx.new(|cx| {
+            let mut store = LibraryStore::new(Ok(library), cx);
+            store.set_booth(access);
+            store
+        });
+        cx.new(|cx| LibraryView::new(store, window, cx))
+    })
+}
+
+#[gpui_kit::test]
+fn after_scanning_an_item_whose_download_matches_on_booth_is_linked_with_both_cover_sizes(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::licensed();
+    let (window, view) = open_with_booth(library, fixtures::booth_site("Hair", "Hair_v1.2.unitypackage"), cx);
+
+    assert_eq!(count(window, "asset", cx), 1);
+    read(&view, cx, |view, library| {
+        let id = view.rows[0];
+        assert_eq!(library.booth_page(id).map(|(_, title)| title), Some("Hair (BOOTH)"));
+        assert_eq!(std::fs::read(library.cover_path(id).unwrap()).unwrap(), b"large picture");
+        assert_eq!(std::fs::read(library.cover_small_path(id).unwrap()).unwrap(), b"small picture");
+    });
+    assert!(!exists(window, "lookup-progress", cx));
+}
+
+#[gpui_kit::test]
+fn a_wrong_booth_link_can_be_removed_and_does_not_come_back(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::licensed();
+    let (window, view) = open_with_booth(library, fixtures::booth_site("Hair", "Hair_v1.2.unitypackage"), cx);
+    click(window, ("asset", 0usize), cx);
+    assert!(exists(window, "open-booth", cx));
+    assert!(!exists(window, "booth-input", cx));
+
+    click(window, "unlink-booth", cx);
+
+    assert!(!exists(window, "open-booth", cx));
+    assert!(!exists(window, "unlink-booth", cx));
+    assert!(exists(window, "booth-input", cx));
+    click(window, "rescan", cx);
+    read(&view, cx, |view, library| {
+        let id = view.rows[0];
+        assert!(library.booth_page(id).is_none());
+        assert!(library.cover_path(id).is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn without_a_connection_the_lookup_stops_and_leaves_the_daily_requests_untouched(cx: &mut TestAppContext) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    use crate::library_store::Halt;
+
+    let (Fixture { library, dir }, _assets) = fixtures::scanned(5);
+    let requests = Arc::new(AtomicUsize::new(0));
+    let sent = requests.clone();
+    let offline = move |_: &str, _: bool| {
+        sent.fetch_add(1, Ordering::SeqCst);
+        Err(snowcase_booth::FetchError::Network("offline".into()))
+    };
+    let (window, view) = open_with_fetch(library, offline, cx);
+
+    for _ in 0..20 {
+        advance(window, Duration::from_secs(10), cx);
+    }
+
+    assert!(exists(window, "lookup-progress", cx));
+    assert!(!exists(window, "pause-lookup", cx));
+    view.read_with(cx, |view, cx| assert_eq!(view.store.read(cx).lookup_progress().halted, Some(Halt::Offline)));
+    assert_eq!(requests.load(Ordering::SeqCst), 4);
+    let day = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() / 86_400;
+    let mut library = Library::open(dir.path()).unwrap();
+    assert_eq!(library.lookups_spent_today(&day.to_string()).unwrap(), 0);
+}
+
+#[gpui_kit::test]
+fn an_item_booth_keeps_failing_on_is_not_asked_for_again_by_the_next_scan(cx: &mut TestAppContext) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::scanned(1);
+    let requests = Arc::new(AtomicUsize::new(0));
+    let sent = requests.clone();
+    let broken = move |_: &str, _: bool| {
+        sent.fetch_add(1, Ordering::SeqCst);
+        Err(snowcase_booth::FetchError::Status { code: 500, retry_after: None })
+    };
+    let (window, _) = open_with_fetch(library, broken, cx);
+    for _ in 0..10 {
+        advance(window, Duration::from_secs(10), cx);
+    }
+    assert_eq!(requests.load(Ordering::SeqCst), 3);
+
+    click(window, "rescan", cx);
+    for _ in 0..10 {
+        advance(window, Duration::from_secs(10), cx);
+    }
+
+    assert_eq!(requests.load(Ordering::SeqCst), 3);
+}
+
+#[gpui_kit::test]
+fn a_refusal_uses_up_the_day_so_a_restart_does_not_ask_again(cx: &mut TestAppContext) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use crate::library_store::Halt;
+
+    let (Fixture { library, dir }, _assets) = fixtures::scanned(5);
+    let requests = Arc::new(AtomicUsize::new(0));
+    let refuse = |requests: &Arc<AtomicUsize>| {
+        let sent = requests.clone();
+        move |_: &str, _: bool| {
+            sent.fetch_add(1, Ordering::SeqCst);
+            Err(snowcase_booth::FetchError::Status { code: 403, retry_after: None })
+        }
+    };
+    let (window, view) = open_with_fetch(library, refuse(&requests), cx);
+    assert!(exists(window, "lookup-progress", cx));
+    view.read_with(cx, |view, cx| assert_eq!(view.store.read(cx).lookup_progress().halted, Some(Halt::Refused)));
+    assert_eq!(requests.load(Ordering::SeqCst), 2);
+
+    let (window, view) = open_with_fetch(Library::open(dir.path()).unwrap(), refuse(&requests), cx);
+
+    assert!(exists(window, "lookup-progress", cx));
+    view.read_with(cx, |view, cx| assert_eq!(view.store.read(cx).lookup_progress().halted, Some(Halt::Budget)));
+    assert_eq!(requests.load(Ordering::SeqCst), 2);
+}
+
+#[gpui_kit::test]
+fn an_item_is_not_linked_when_the_connection_drops_during_its_cover(cx: &mut TestAppContext) {
+    use snowcase_booth::{FetchError, Fetched};
+
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::licensed();
+    let site: std::collections::HashMap<String, Vec<u8>> =
+        fixtures::booth_site("Hair", "Hair_v1.2.unitypackage").into_iter().collect();
+    let fetch = move |url: &str, _: bool| match site.get(url) {
+        Some(bytes) if !url.contains("pximg") => Ok(Fetched { bytes: bytes.clone(), mime: "text/html".into() }),
+        _ => Err(FetchError::Network("dropped".into())),
+    };
+    let (window, view) = open_with_fetch(library, fetch, cx);
+
+    assert_eq!(count(window, "asset", cx), 1);
+    read(&view, cx, |view, library| assert!(library.booth_page(view.rows[0]).is_none()));
+}
+
+#[gpui_kit::test]
+fn an_unconfirmed_booth_match_waits_as_a_candidate_the_user_can_link(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::licensed();
+    let (window, view) = open_with_booth(library, fixtures::booth_site("Hair", "Other_v1.0.zip"), cx);
+
+    click(window, ("asset", 0usize), cx);
+    read(&view, cx, |view, library| assert!(library.booth_page(view.rows[0]).is_none()));
+    assert!(exists(window, ("booth-candidate", 0usize), cx));
+
+    click(window, ("booth-candidate", 0usize), cx);
+
+    read(&view, cx, |view, library| {
+        let id = view.rows[0];
+        assert_eq!(library.booth_page(id).map(|(_, title)| title), Some("Hair (BOOTH)"));
+        assert!(library.cover_small_path(id).is_some());
+    });
+    assert!(!exists(window, ("booth-candidate", 0usize), cx));
 }

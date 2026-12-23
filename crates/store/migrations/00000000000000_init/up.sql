@@ -11,6 +11,7 @@ CREATE TABLE item (
     title TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '',
     cover_media TEXT REFERENCES media(hash),
+    cover_small TEXT REFERENCES media(hash),
     created_at BIGINT NOT NULL,
     updated_at BIGINT NOT NULL
 );
@@ -23,7 +24,8 @@ CREATE TABLE item_source (
     external_id TEXT,
     title TEXT,
     author TEXT,
-    account TEXT
+    account TEXT,
+    linked_by TEXT NOT NULL DEFAULT 'user'
 );
 CREATE INDEX item_source_item ON item_source(item_id);
 CREATE INDEX item_source_external ON item_source(store, external_id);

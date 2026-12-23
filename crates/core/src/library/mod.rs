@@ -10,6 +10,7 @@ use crate::snapshot::{Licenses, PackageSummary, Snapshot, record};
 
 mod edit;
 mod jobs;
+mod lookup;
 mod scanning;
 
 pub use edit::{Picture, StorePage};
@@ -38,13 +39,15 @@ impl Library {
         let opened = Cache::open(dir).and_then(|mut cache| {
             let packages = cache.load_packages()?;
             let licenses = cache.load_licenses()?;
-            Ok((cache, packages, licenses))
+            let shortcuts = cache.load_shortcuts()?;
+            let lookups = cache.load_lookups()?;
+            Ok((cache, packages, licenses, shortcuts, lookups))
         });
-        let (cache, packages, scanned_licenses) = match opened {
+        let (cache, packages, scanned_licenses, shortcuts, lookups) = match opened {
             Ok(opened) => opened,
             Err(_) => {
                 Cache::remove(dir)?;
-                (Cache::open(dir)?, Vec::new(), Vec::new())
+                (Cache::open(dir)?, Vec::new(), Vec::new(), Vec::new(), Vec::new())
             }
         };
         let mut snapshot = Snapshot::new(catalog);
@@ -67,6 +70,13 @@ impl Library {
             record(&mut licenses, scanned.key, license);
         }
         snapshot.licenses = Arc::new(licenses);
+        snapshot.shortcuts = Arc::new(
+            shortcuts
+                .into_iter()
+                .map(|scanned| (scanned.key, scanned.booth_id.and_then(|id| u64::try_from(id).ok())))
+                .collect(),
+        );
+        snapshot.lookups = Arc::new(lookups.into_iter().filter_map(lookup::restore).collect());
         Ok(Self {
             store,
             cache,

@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 snowcase-core = { workspace = true }
+snowcase-booth = { workspace = true }
 fake = { workspace = true }
 rand = { workspace = true }
 tempfile = { workspace = true }

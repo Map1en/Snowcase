@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use snowcase_store::{Blob, BlobId, Item, ItemFile, ItemId, Tag, TagId};
+use snowcase_store::{Blob, BlobId, Item, ItemFile, ItemId, StoreKind, Tag, TagId};
 
 use super::{PackageSummary, Snapshot};
 
@@ -13,6 +13,7 @@ pub(crate) struct Index {
     pub(crate) titles: HashMap<String, Vec<ItemId>>,
     pub(crate) prints: HashMap<String, Vec<(ItemId, BlobId)>>,
     pub(crate) roots: HashMap<String, Vec<ItemId>>,
+    pub(crate) booth: HashMap<ItemId, usize>,
 }
 
 fn find<'a, T, K: Ord>(rows: &'a [T], key: &K, of: impl Fn(&T) -> K) -> Option<&'a T> {
@@ -38,6 +39,11 @@ impl Snapshot {
         }
         for members in index.members.values_mut() {
             members.sort_by(|a, b| a.0.cmp(&b.0));
+        }
+        for (ix, source) in catalog.sources.iter().enumerate() {
+            if source.store == StoreKind::Booth && source.url.is_some() {
+                index.booth.entry(source.item_id).or_insert(ix);
+            }
         }
         for item in &catalog.items {
             index.titles.entry(item.title.to_lowercase()).or_default().push(item.id);

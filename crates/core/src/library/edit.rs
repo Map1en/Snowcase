@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use snowcase_store::{BlobKind, FacetKey, FacetNode, FacetOrigin, FacetValue, FileImport, FolderId, ImageOrigin, ItemChanges, ItemId, Media, RootId, Store, StoreError, StoreKind, TagId};
+use snowcase_booth::BoothItem;
+use snowcase_store::{BlobKind, FacetKey, FacetNode, FacetOrigin, FacetValue, FileImport, FolderId, ImageOrigin, ItemChanges, ItemId, LinkedBy, Media, RootId, Store, StoreError, StoreKind, TagId};
 
 use super::Library;
 use crate::ingest::files::FileInfo;
@@ -15,6 +16,12 @@ pub struct StorePage {
     pub name: String,
     pub shop: String,
     pub url: String,
+}
+
+impl From<&BoothItem> for StorePage {
+    fn from(item: &BoothItem) -> Self {
+        Self { external_id: item.id.to_string(), name: item.name.clone(), shop: item.shop.clone(), url: item.url.clone() }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,37 +107,75 @@ impl Library {
         self.refresh_items(&[id])
     }
 
-    pub fn link_booth(&mut self, id: ItemId, page: &StorePage, picture: Option<&Picture>) -> Result<(), StoreError> {
-        let media = match picture {
-            Some(picture) => {
-                let hash = blake3::hash(&picture.bytes).to_hex().to_string();
-                let path = media_path(&self.snapshot.media_dir, &hash, &picture.mime);
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                if !path.exists() {
-                    std::fs::write(&path, &picture.bytes)?;
-                }
-                Some(Media {
-                    hash,
-                    mime: picture.mime.clone(),
-                    width: None,
-                    height: None,
-                    bytes: i64::try_from(picture.bytes.len()).unwrap_or(i64::MAX),
-                })
+    pub fn link_booth(
+        &mut self,
+        id: ItemId,
+        page: &StorePage,
+        cover: Option<&Picture>,
+        small: Option<&Picture>,
+    ) -> Result<(), StoreError> {
+        self.link_store(id, page, cover, small, LinkedBy::User)?;
+        self.refresh_items(&[id])
+    }
+
+    pub fn unlink_booth(&mut self, id: ItemId) -> Result<(), StoreError> {
+        let unused = self.store.decline_store_source(id, StoreKind::Booth)?;
+        if !unused.is_empty() {
+            let media = self.store.load_media()?;
+            Arc::make_mut(&mut self.snapshot).catalog.media = media;
+        }
+        self.refresh_items(&[id])?;
+        for media in unused {
+            if media.hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                std::fs::remove_file(media_path(&self.snapshot.media_dir, &media.hash, &media.mime)).ok();
             }
-            None => None,
-        };
+        }
+        Ok(())
+    }
+
+    pub(crate) fn link_store(
+        &mut self,
+        id: ItemId,
+        page: &StorePage,
+        cover: Option<&Picture>,
+        small: Option<&Picture>,
+        linked_by: LinkedBy,
+    ) -> Result<(), StoreError> {
+        let keep_cover = linked_by == LinkedBy::Auto && self.item(id).is_some_and(|item| item.cover_media.is_some());
+        let cover = cover.filter(|_| !keep_cover).map(|picture| self.save_picture(picture)).transpose()?;
+        let small = small.filter(|_| cover.is_some()).map(|picture| self.save_picture(picture)).transpose()?;
         self.store.transaction(|store| {
-            store.set_store_source(id, StoreKind::Booth, &page.url, &page.external_id, &page.name, &page.shop)?;
-            if let Some(media) = &media {
-                store.set_cover(id, media, ImageOrigin::Store)?;
+            store.set_store_source(id, StoreKind::Booth, &page.url, &page.external_id, &page.name, &page.shop, linked_by)?;
+            if let Some(cover) = &cover {
+                store.set_cover(id, cover, small.as_ref(), ImageOrigin::Store)?;
             }
             Ok(())
         })?;
-        let media = self.store.load_media()?;
-        Arc::make_mut(&mut self.snapshot).catalog.media = media;
-        self.refresh_items(&[id])
+        if cover.is_some() {
+            let media = self.store.load_media()?;
+            Arc::make_mut(&mut self.snapshot).catalog.media = media;
+        }
+        Ok(())
+    }
+
+    fn save_picture(&self, picture: &Picture) -> Result<Media, StoreError> {
+        let hash = blake3::hash(&picture.bytes).to_hex().to_string();
+        let path = media_path(&self.snapshot.media_dir, &hash, &picture.mime);
+        if !path.exists() {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let partial = path.with_extension("part");
+            std::fs::write(&partial, &picture.bytes)?;
+            std::fs::rename(&partial, &path)?;
+        }
+        Ok(Media {
+            hash,
+            mime: picture.mime.clone(),
+            width: None,
+            height: None,
+            bytes: i64::try_from(picture.bytes.len()).unwrap_or(i64::MAX),
+        })
     }
 
     pub fn remove_root(&mut self, root: RootId) -> Result<(), StoreError> {

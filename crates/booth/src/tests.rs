@@ -17,7 +17,7 @@ fn item_ids_come_from_booth_links_or_plain_numbers() {
 }
 
 #[test]
-fn a_page_gives_its_name_shop_link_and_first_picture() {
+fn a_page_gives_its_name_shop_and_link() {
     let json = r#"{
         "id": 7, "name": "Sample Outfit", "url": "https://shop.booth.pm/items/7",
         "description": "ignored", "price": "¥ 1,000",
@@ -26,14 +26,67 @@ fn a_page_gives_its_name_shop_link_and_first_picture() {
     }"#;
 
     assert_eq!(
-        parse_item(json).unwrap(),
+        parse_listing(json).unwrap().item,
         BoothItem {
             id: 7,
             name: "Sample Outfit".into(),
             shop: "Sample Shop".into(),
             url: "https://shop.booth.pm/items/7".into(),
-            image: Some("https://booth.pximg.net/a/1.jpg".into()),
         }
     );
-    assert!(parse_item("<html>").is_err());
+    assert!(parse_listing("<html>").is_err());
+}
+
+#[test]
+fn a_listing_carries_every_picture_and_every_download_name() {
+    let json = r#"{
+        "id": 7, "name": "Sample Outfit", "url": "https://shop.booth.pm/items/7",
+        "shop": {"name": "Sample Shop", "subdomain": "shop"},
+        "images": [{"original": "https://booth.pximg.net/a/1.jpg"}, {"original": "https://booth.pximg.net/a/2.jpg"}],
+        "variations": [
+            {"id": 1, "downloadables": [{"name": "Outfit_v1.0.zip"}, {"name": "Outfit_PSD.zip"}]},
+            {"id": 2, "downloadables": null},
+            {"id": 3}
+        ]
+    }"#;
+
+    let listing = parse_listing(json).unwrap();
+    assert_eq!(listing.images.len(), 2);
+    assert_eq!(listing.files, ["Outfit_v1.0.zip", "Outfit_PSD.zip"]);
+}
+
+#[test]
+fn search_results_give_each_card_id_name_and_shop() {
+    let html = r#"<ul><li class="item-card l-card " data-product-brand="sample" data-product-category="209" data-product-id="2345678" data-product-name="Salt &amp; Pepper &quot;Dress&quot;" data-product-price="100"><div></div></li>
+        <li class="item-card l-card " data-product-brand="other" data-product-id="12" data-product-name="Second"></li>
+        <li class="item-card l-card " data-product-name="no id"></li></ul>"#;
+
+    assert_eq!(
+        parse_search(html),
+        [
+            Card { id: 2345678, name: "Salt & Pepper \"Dress\"".into(), shop: "eden".into() },
+            Card { id: 12, name: "Second".into(), shop: "other".into() },
+        ]
+    );
+    assert!(parse_search("<html></html>").is_empty());
+}
+
+#[test]
+fn urls_for_search_listing_and_small_pictures() {
+    assert_eq!(search_url(" Marble Evening "), "https://booth.pm/ja/search/Marble%20Evening");
+    assert_eq!(search_url("真冬"), "https://booth.pm/ja/search/%E7%9C%9F%E5%86%AC");
+    assert_eq!(listing_url(7), "https://api.booth.pm/vroid/items/7");
+    assert_eq!(
+        small_image_url("https://booth.pximg.net/u/i/7/a_base_resized.jpg").as_deref(),
+        Some("https://booth.pximg.net/c/300x300_a2_g5/u/i/7/a_base_resized.jpg")
+    );
+    assert_eq!(small_image_url("https://example.com/a.jpg"), None);
+}
+
+#[test]
+fn a_shortcut_file_points_at_a_booth_item() {
+    let shortcut = "[{000214A0-0000-0000-C000-000000000046}]\r\nProp3=19,11\r\n[InternetShortcut]\r\nIDList=\r\nURL=https://booth.pm/ja/items/3087170\r\n";
+    assert_eq!(shortcut_item_id(shortcut), Some(3087170));
+    assert_eq!(shortcut_item_id("[InternetShortcut]\nURL=vcc://vpm/addRepo?url=https://vpm.nadena.dev/vpm.json"), None);
+    assert_eq!(shortcut_item_id("[InternetShortcut]\nURL=12345"), None);
 }

@@ -1,5 +1,6 @@
 pub mod ingest;
 pub mod library;
+pub mod lookup;
 pub mod snapshot;
 
 pub use snowcase_formats::FileKind;

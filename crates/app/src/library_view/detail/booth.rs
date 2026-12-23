@@ -1,4 +1,5 @@
 
+use gpui_kit::component::button::*;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::*;
 use gpui_kit::*;
@@ -35,6 +36,28 @@ impl LibraryView {
         .detach();
     }
 
+    fn render_candidates(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Option<Div> {
+        let candidates = &library.lookup(id)?.candidates;
+        if candidates.is_empty() {
+            return None;
+        }
+        let theme = cx.theme();
+        Some(
+            v_flex()
+                .gap_1()
+                .child(div().text_color(theme.muted_foreground).child(tr!(cx, "booth.maybe")))
+                .children(candidates.iter().enumerate().map(|(ix, card)| {
+                    let booth_id = card.id.to_string();
+                    Button::new(("booth-candidate", ix))
+                        .outline()
+                        .xsmall()
+                        .label(format!("{} · {}", card.name, card.shop))
+                        .tooltip(tr!(cx, "booth.link_candidate"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.link_booth(id, &booth_id, cx)))
+                })),
+        )
+    }
+
     pub(crate) fn render_booth_link(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Option<Div> {
         if library.booth_page(id).is_some() {
             return None;
@@ -50,6 +73,7 @@ impl LibraryView {
                 .bg(theme.warning.opacity(0.08))
                 .text_xs()
                 .child(div().text_color(theme.muted_foreground).child(tr!(cx, "booth.unlinked")))
+                .children(self.render_candidates(id, library, cx))
                 .child(Input::new(&self.booth_input).id("booth-input").small())
                 .children(self.booth_status.as_ref().map(|status| match status {
                     BoothStatus::Fetching => div()

@@ -8,6 +8,7 @@ repository.workspace = true
 [dependencies]
 snowcase-formats = { workspace = true }
 snowcase-store = { workspace = true }
+snowcase-booth = { workspace = true }
 thiserror = { workspace = true }
 encoding_rs = { workspace = true }
 regex = { workspace = true }

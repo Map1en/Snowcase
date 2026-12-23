@@ -1,9 +1,13 @@
+use std::sync::LazyLock;
 use std::time::Duration;
 
+use regex::Regex;
 use serde::Deserialize;
 
-const USER_AGENT: &str = "Snowcase";
+const USER_AGENT: &str = concat!("Snowcase/", env!("CARGO_PKG_VERSION"));
 const TIMEOUT: Duration = Duration::from_secs(20);
+const SMALL: &str = "c/300x300_a2_g5/";
+const PXIMG: &str = "https://booth.pximg.net/";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoothItem {
@@ -11,11 +15,39 @@ pub struct BoothItem {
     pub name: String,
     pub shop: String,
     pub url: String,
-    pub image: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Card {
+    pub id: u64,
+    pub name: String,
+    pub shop: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Image {
+pub struct Listing {
+    pub item: BoothItem,
+    pub images: Vec<String>,
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FetchError {
+    Status { code: u16, retry_after: Option<u64> },
+    Network(String),
+}
+
+impl std::fmt::Display for FetchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Status { code, .. } => write!(f, "HTTP {code}"),
+            Self::Network(error) => f.write_str(error),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fetched {
     pub bytes: Vec<u8>,
     pub mime: String,
 }
@@ -28,6 +60,8 @@ struct Page {
     shop: Shop,
     #[serde(default)]
     images: Vec<PageImage>,
+    #[serde(default)]
+    variations: Vec<Variation>,
 }
 
 #[derive(Deserialize)]
@@ -38,6 +72,18 @@ struct Shop {
 #[derive(Deserialize)]
 struct PageImage {
     original: String,
+}
+
+#[derive(Deserialize)]
+struct Variation {
+    #[serde(default)]
+    downloadables: Option<Vec<Downloadable>>,
+}
+
+#[derive(Deserialize)]
+struct Downloadable {
+    #[serde(default)]
+    name: Option<String>,
 }
 
 pub fn item_id(text: &str) -> Option<u64> {
@@ -54,40 +100,112 @@ pub fn item_id(text: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
-pub fn parse_item(json: &str) -> Result<BoothItem, String> {
+pub fn shortcut_item_id(text: &str) -> Option<u64> {
+    text.lines()
+        .filter_map(|line| line.trim().strip_prefix("URL="))
+        .find_map(|url| item_id(url).filter(|_| url.contains("booth.pm")))
+}
+
+pub fn parse_listing(json: &str) -> Result<Listing, String> {
     let page: Page = serde_json::from_str(json).map_err(|error| error.to_string())?;
-    Ok(BoothItem {
-        id: page.id,
-        name: page.name,
-        shop: page.shop.name,
-        url: page.url,
-        image: page.images.into_iter().next().map(|image| image.original),
+    let images: Vec<String> = page.images.into_iter().map(|image| image.original).collect();
+    let files = page
+        .variations
+        .into_iter()
+        .flat_map(|variation| variation.downloadables.unwrap_or_default())
+        .filter_map(|file| file.name)
+        .collect();
+    Ok(Listing {
+        item: BoothItem {
+            id: page.id,
+            name: page.name,
+            shop: page.shop.name,
+            url: page.url,
+        },
+        images,
+        files,
     })
 }
 
-pub fn fetch(id: u64) -> Result<(BoothItem, Option<Image>), String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(TIMEOUT)).build().into();
-    let get = |url: &str| agent.get(url).header("User-Agent", USER_AGENT).call().map_err(|error| error.to_string());
-    let json = get(&format!("https://booth.pm/ja/items/{id}.json"))?
-        .body_mut()
-        .read_to_string()
-        .map_err(|error| error.to_string())?;
-    let item = parse_item(&json)?;
-    let picture = match &item.image {
-        Some(url) if url.starts_with("https://booth.pximg.net/") => {
-            let mut response = get(url)?;
-            let mime = response
-                .headers()
-                .get("content-type")
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or("image/jpeg")
-                .to_owned();
-            let bytes = response.body_mut().read_to_vec().map_err(|error| error.to_string())?;
-            Some(Image { bytes, mime })
+static CARD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"<li class="item-card[^"]*"([^>]*)>"#).unwrap());
+static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"data-product-(id|name|brand)="([^"]*)""#).unwrap());
+
+pub fn parse_search(html: &str) -> Vec<Card> {
+    CARD.captures_iter(html)
+        .filter_map(|card| {
+            let (mut id, mut name, mut shop) = (None, String::new(), String::new());
+            for attribute in ATTRIBUTE.captures_iter(&card[1]) {
+                let value = unescape(&attribute[2]);
+                match &attribute[1] {
+                    "id" => id = value.parse().ok(),
+                    "name" => name = value,
+                    _ => shop = value,
+                }
+            }
+            Some(Card { id: id?, name, shop })
+        })
+        .collect()
+}
+
+fn unescape(text: &str) -> String {
+    text.replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+pub fn search_url(query: &str) -> String {
+    let mut encoded = String::new();
+    for byte in query.trim().bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => encoded.push(byte as char),
+            _ => encoded.push_str(&format!("%{byte:02X}")),
         }
-        _ => None,
-    };
-    Ok((item, picture))
+    }
+    format!("https://booth.pm/ja/search/{encoded}")
+}
+
+pub fn listing_url(id: u64) -> String {
+    format!("https://api.booth.pm/vroid/items/{id}")
+}
+
+pub fn small_image_url(url: &str) -> Option<String> {
+    let rest = url.strip_prefix(PXIMG)?;
+    Some(format!("{PXIMG}{SMALL}{rest}"))
+}
+
+static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(TIMEOUT))
+        .http_status_as_error(false)
+        .build()
+        .into()
+});
+
+pub fn get(url: &str, referer: bool) -> Result<Fetched, FetchError> {
+    let mut request = AGENT.get(url).header("User-Agent", USER_AGENT);
+    if referer {
+        request = request.header("Referer", "https://booth.pm/");
+    }
+    let mut response = request.call().map_err(|error| FetchError::Network(error.to_string()))?;
+    let code = response.status().as_u16();
+    if code != 200 {
+        let retry_after = response
+            .headers()
+            .get("retry-after")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().parse().ok());
+        return Err(FetchError::Status { code, retry_after });
+    }
+    let mime = response.body().mime_type().unwrap_or_default().trim().to_owned();
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(64 * 1024 * 1024)
+        .read_to_vec()
+        .map_err(|error| FetchError::Network(error.to_string()))?;
+    Ok(Fetched { bytes, mime })
 }
 
 #[cfg(test)]

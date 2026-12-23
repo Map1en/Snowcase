@@ -1,10 +1,11 @@
 
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::i18n::{self, tr};
-use crate::library_store::{LibraryStore, Stage};
+use crate::library_store::{Halt, LibraryStore, Stage};
 use crate::library_view::*;
 use crate::library_view::widgets::format_size;
 
@@ -82,6 +83,44 @@ impl LibraryView {
                         })),
                 )
         });
+        let lookup = store.lookup_progress();
+        let lookup = (lookup.running || lookup.halted.is_some()).then(|| {
+            let mut label = tr!(cx, "status.lookup", done = lookup.done, total = lookup.total, linked = lookup.linked).to_string();
+            let note = match lookup.halted {
+                Some(Halt::Busy) => Some(tr!(cx, "status.lookup_busy")),
+                Some(Halt::Refused) => Some(tr!(cx, "status.lookup_refused")),
+                Some(Halt::Budget) => Some(tr!(cx, "status.lookup_budget")),
+                Some(Halt::Offline) => Some(tr!(cx, "status.lookup_offline")),
+                None if lookup.paused => Some(tr!(cx, "status.paused")),
+                None => None,
+            };
+            if let Some(note) = note {
+                label.push_str(" · ");
+                label.push_str(&note);
+            }
+            let paused = lookup.paused;
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(div().id("lookup-progress").test_support().child(label))
+                .when(lookup.running, |this| {
+                    this.child(
+                        Button::new("pause-lookup")
+                            .ghost()
+                            .xsmall()
+                            .label(if paused { tr!(cx, "action.resume") } else { tr!(cx, "action.pause") })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.store.update(cx, |store, cx| {
+                                    if paused {
+                                        store.resume_lookup(cx);
+                                    } else {
+                                        store.pause_lookup(cx);
+                                    }
+                                });
+                            })),
+                    )
+                })
+        });
         h_flex()
             .id("status-bar")
             .test_support()
@@ -95,6 +134,7 @@ impl LibraryView {
             .text_xs()
             .text_color(theme.muted_foreground)
             .children(background)
+            .children(lookup)
             .children(notes.into_iter().map(|note| div().child(note)))
             .children(unsupported)
             .child(div().flex_1())

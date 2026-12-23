@@ -374,6 +374,8 @@ impl LibraryView {
             self.rows.reverse();
         }
         self.selected = self.selected.filter(|id| library.item(*id).is_some());
+        let order = self.rows.clone();
+        self.store.update(cx, |store, _| store.set_lookup_order(order));
         cx.notify();
     }
 

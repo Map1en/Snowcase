@@ -73,6 +73,8 @@ pub(crate) fn placeholder_seed(library: &Snapshot, id: ItemId) -> String {
     shop.or_else(|| library.item(id).map(|item| item.title.clone())).unwrap_or_default()
 }
 
+const CARD_COVER_LIMIT: f32 = 160.;
+
 pub(crate) fn cover(library: &Snapshot, id: ItemId, height: Pixels, theme: &Theme) -> Div {
     let frame = div()
         .relative()
@@ -81,7 +83,11 @@ pub(crate) fn cover(library: &Snapshot, id: ItemId, height: Pixels, theme: &Them
         .flex_shrink_0()
         .rounded_md()
         .overflow_hidden();
-    if let Some(path) = library.cover_path(id) {
+    let path = match height <= px(CARD_COVER_LIMIT) {
+        true => library.cover_small_path(id).or_else(|| library.cover_path(id)),
+        false => library.cover_path(id),
+    };
+    if let Some(path) = path {
         return frame.bg(theme.muted).child(img(path).size_full().object_fit(ObjectFit::Cover));
     }
     let title = library.item(id).map(|item| initials(&item.title)).unwrap_or_default();

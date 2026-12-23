@@ -1,5 +1,6 @@
 use gpui_kit::test::TestWindowExt;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext, Bounds, ElementId, Entity, ExternalPaths, FileDropEvent,
@@ -35,6 +36,12 @@ pub fn settle(window: AnyWindowHandle, cx: &mut TestAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
+}
+
+pub fn advance(window: AnyWindowHandle, time: Duration, cx: &mut TestAppContext) {
+    settle(window, cx);
+    cx.executor().advance_clock(time);
+    settle(window, cx);
 }
 
 pub fn exists(window: AnyWindowHandle, id: impl Into<ElementId>, cx: &mut TestAppContext) -> bool {

@@ -12,6 +12,7 @@ use gpui_kit::*;
 
 use snowcase_core::library::Library;
 
+use crate::library_store::BoothAccess;
 use crate::shell::Shell;
 
 fn main() {
@@ -60,7 +61,7 @@ fn main() {
                 if smoke {
                     window.on_next_frame(|_, cx| cx.quit());
                 }
-                cx.new(|cx| Shell::new(Library::open(&library_dir), window, cx))
+                cx.new(|cx| Shell::new(Library::open(&library_dir), (!smoke).then(BoothAccess::online), window, cx))
             })
             .expect("failed to open the main window");
         });

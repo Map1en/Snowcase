@@ -1,0 +1,227 @@
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+
+use snowcase_booth::{BoothItem, Card, Listing};
+use zip::write::SimpleFileOptions;
+
+use super::*;
+use crate::ingest::names::CodePage;
+use crate::library::{Done, Outcome, Picture, Task, Work, run};
+use crate::lookup::Status;
+
+fn write(root: &Path, rel_path: &str, bytes: &[u8]) {
+    let path = root.join(rel_path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
+fn library_with(files: &[(&str, &[u8])]) -> (tempfile::TempDir, tempfile::TempDir, Library) {
+    let data = tempfile::tempdir().unwrap();
+    let assets = tempfile::tempdir().unwrap();
+    for (path, bytes) in files {
+        write(assets.path(), path, bytes);
+    }
+    let mut library = Library::open(data.path()).unwrap();
+    library.scan_root(assets.path(), CodePage::Other).unwrap();
+    let done: Vec<Outcome> = library.pending_files().into_iter().map(run).collect();
+    library.apply_work(&done).unwrap();
+    (data, assets, library)
+}
+
+fn id_of(library: &Library, title: &str) -> ItemId {
+    library.items().iter().find(|item| item.title == title).unwrap().id
+}
+
+fn listing(id: u64, files: &[&str]) -> Listing {
+    Listing {
+        item: BoothItem {
+            id,
+            name: format!("Item {id}"),
+            shop: "Shop".into(),
+            url: format!("https://shop.booth.pm/items/{id}"),
+        },
+        images: Vec::new(),
+        files: files.iter().map(|file| (*file).to_owned()).collect(),
+    }
+}
+
+fn picture(bytes: &[u8]) -> Picture {
+    Picture { bytes: bytes.to_vec(), mime: "image/jpeg".into() }
+}
+
+#[test]
+fn only_unlinked_items_with_a_usable_name_are_looked_up_once_until_their_title_changes() {
+    let (_data, _assets, mut library) = library_with(&[
+        ("MarbleEvening/MarbleEvening.unitypackage", b"moon"),
+        ("Seashell/Seashell_v1.0.0.unitypackage", b"seashell"),
+        ("1/1.unitypackage", b"one"),
+    ]);
+    let moon = id_of(&library, "MarbleEvening");
+    let seashell = id_of(&library, "Seashell");
+
+    let pending = library.pending_lookups();
+    assert_eq!(pending.iter().map(|lookup| lookup.item_id).collect::<Vec<_>>(), [seashell, moon], "newest first");
+    assert_eq!(pending[1].query.as_deref(), Some("Marble Evening"));
+    assert!(pending[0].confirms(&listing(1, &["Seashell_v1.0.2.zip"])));
+    assert!(!pending[0].confirms(&listing(1, &["Other.zip"])));
+
+    library.apply_lookup(pending[0].clone(), LookupResult::NotFound).unwrap();
+    library.apply_lookup(pending[1].clone(), LookupResult::Failed).unwrap();
+    assert_eq!(library.pending_lookups().iter().map(|lookup| lookup.item_id).collect::<Vec<_>>(), [moon]);
+
+    library.update_item(seashell, &snowcase_store::ItemChanges { title: Some("Seashell Reef".into()), note: None }).unwrap();
+    assert!(library.pending_lookups().iter().any(|lookup| lookup.item_id == seashell));
+}
+
+#[test]
+fn a_confirmed_lookup_links_automatically_with_both_cover_sizes_and_survives_reopening() {
+    let (data, _assets, mut library) = library_with(&[("Seashell/Seashell_v1.0.0.unitypackage", b"seashell")]);
+    let seashell = id_of(&library, "Seashell");
+    let lookup = library.pending_lookups().remove(0);
+
+    let confirmed = LookupResult::Confirmed {
+        listing: Box::new(listing(1234567, &["Seashell_v1.0.0.zip"])),
+        cover: Some(picture(b"large")),
+        small: Some(picture(b"small")),
+    };
+    library.apply_lookup(lookup, confirmed).unwrap();
+
+    assert_eq!(library.booth_page(seashell).map(|(url, _)| url), Some("https://shop.booth.pm/items/1234567"));
+    let source = library.snapshot().catalog.sources.iter().find(|source| source.item_id == seashell).unwrap().clone();
+    assert_eq!(source.linked_by, LinkedBy::Auto);
+    assert_eq!(fs::read(library.cover_path(seashell).unwrap()).unwrap(), b"large");
+    assert_eq!(fs::read(library.cover_small_path(seashell).unwrap()).unwrap(), b"small");
+    assert!(library.pending_lookups().is_empty());
+    drop(library);
+
+    let reopened = Library::open(data.path()).unwrap();
+    assert_eq!(reopened.lookup(seashell).map(|state| state.status), Some(Status::Confirmed));
+    assert!(reopened.cover_small_path(seashell).is_some());
+}
+
+#[test]
+fn an_automatic_link_never_replaces_a_cover_the_item_already_has() {
+    let (_data, _assets, mut library) = library_with(&[("Seashell/Seashell_v1.0.0.unitypackage", b"seashell")]);
+    let seashell = id_of(&library, "Seashell");
+    let lookup = library.pending_lookups().remove(0);
+    let page = StorePage { external_id: "1".into(), name: "Mine".into(), shop: "Shop".into(), url: "https://booth.pm/items/1".into() };
+    library.link_booth(seashell, &page, Some(&picture(b"chosen")), None).unwrap();
+
+    let confirmed = LookupResult::Confirmed { listing: Box::new(listing(2, &[])), cover: Some(picture(b"other")), small: None };
+    library.apply_lookup(lookup, confirmed).unwrap();
+
+    assert_eq!(fs::read(library.cover_path(seashell).unwrap()).unwrap(), b"chosen");
+}
+
+#[test]
+fn unlinking_removes_the_stored_cover_and_keeps_the_item_from_being_linked_automatically_again() {
+    let (data, _assets, mut library) = library_with(&[("Seashell/Seashell_v1.0.0.unitypackage", b"seashell")]);
+    let seashell = id_of(&library, "Seashell");
+    let lookup = library.pending_lookups().remove(0);
+    let confirmed = LookupResult::Confirmed {
+        listing: Box::new(listing(7, &["Seashell_v1.0.0.zip"])),
+        cover: Some(picture(b"large")),
+        small: Some(picture(b"small")),
+    };
+    library.apply_lookup(lookup.clone(), confirmed.clone()).unwrap();
+    let files = [library.cover_path(seashell).unwrap(), library.cover_small_path(seashell).unwrap()];
+
+    library.unlink_booth(seashell).unwrap();
+
+    assert_eq!(library.booth_page(seashell), None);
+    assert_eq!(library.cover_path(seashell), None);
+    assert_eq!(library.cover_small_path(seashell), None);
+    assert!(files.iter().all(|file| !file.exists()));
+    library.apply_lookup(lookup, confirmed).unwrap();
+    assert_eq!(library.booth_page(seashell), None, "a result that was already on its way changes nothing");
+    drop(library);
+
+    snowcase_store::Cache::remove(data.path()).unwrap();
+    let mut reopened = Library::open(data.path()).unwrap();
+    assert!(reopened.pending_lookups().is_empty(), "the choice survives a rebuilt cache");
+
+    let page = StorePage { external_id: "8".into(), name: "Right one".into(), shop: "Shop".into(), url: "https://booth.pm/items/8".into() };
+    reopened.link_booth(seashell, &page, Some(&picture(b"right")), None).unwrap();
+    assert_eq!(reopened.booth_page(seashell).map(|(_, title)| title), Some("Right one"));
+    assert!(reopened.cover_path(seashell).unwrap().exists());
+}
+
+#[test]
+fn an_item_whose_folder_was_removed_and_added_again_is_looked_up_again() {
+    let (_data, assets, mut library) = library_with(&[("Seashell/Seashell_v1.0.0.unitypackage", b"seashell")]);
+    let seashell = id_of(&library, "Seashell");
+    let lookup = library.pending_lookups().remove(0);
+    let confirmed = LookupResult::Confirmed { listing: Box::new(listing(7, &[])), cover: None, small: None };
+    library.apply_lookup(lookup, confirmed).unwrap();
+    assert!(library.pending_lookups().is_empty());
+
+    let root = library.roots()[0].0.id;
+    library.remove_root(root).unwrap();
+    library.scan_root(assets.path(), CodePage::Other).unwrap();
+
+    assert_eq!(id_of(&library, "Seashell"), seashell, "the id is used again");
+    assert_eq!(library.pending_lookups().len(), 1);
+}
+
+#[test]
+fn an_unreadable_shortcut_is_read_only_once() {
+    let (_data, _assets, library) =
+        library_with(&[("Seashell/Seashell.unitypackage", b"seashell"), ("Seashell/BOOTH.url", b"URL=https://booth.pm/items/7")]);
+    let work = library.pending_contents().into_iter().find(|work| matches!(work.task, Task::Shortcut { .. })).unwrap();
+    let Task::Shortcut { bytes, fingerprint, .. } = work.task.clone() else { unreachable!() };
+    let broken = Work { task: Task::Shortcut { member: Some("inside.url".into()), bytes, fingerprint }, ..work };
+
+    assert_eq!(run(broken).result, Ok(Done::Shortcut(None)));
+}
+
+#[test]
+fn unlinking_keeps_a_picture_another_item_still_uses() {
+    let (_data, _assets, mut library) = library_with(&[
+        ("Seashell/Seashell_v1.0.0.unitypackage", b"seashell"),
+        ("Coral/Coral_v1.0.0.unitypackage", b"coral"),
+    ]);
+    let (seashell, coral) = (id_of(&library, "Seashell"), id_of(&library, "Coral"));
+    let page = StorePage { external_id: "7".into(), name: "Both".into(), shop: "Shop".into(), url: "https://booth.pm/items/7".into() };
+    for id in [seashell, coral] {
+        library.link_booth(id, &page, Some(&picture(b"large")), Some(&picture(b"small"))).unwrap();
+    }
+
+    library.unlink_booth(seashell).unwrap();
+
+    assert_eq!(library.cover_path(seashell), None);
+    assert_eq!(fs::read(library.cover_path(coral).unwrap()).unwrap(), b"large");
+    assert_eq!(fs::read(library.cover_small_path(coral).unwrap()).unwrap(), b"small");
+}
+
+#[test]
+fn a_shortcut_found_while_reading_details_sends_the_item_back_with_its_booth_id() {
+    let data = tempfile::tempdir().unwrap();
+    let assets = tempfile::tempdir().unwrap();
+    fs::create_dir(assets.path().join("lilToon")).unwrap();
+    let mut zip = zip::ZipWriter::new(fs::File::create(assets.path().join("lilToon/lilToon.zip")).unwrap());
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("lilToon/lilToon.unitypackage", options).unwrap();
+    zip.write_all(b"not really a package").unwrap();
+    zip.start_file("lilToon/lilToon - BOOTH.url", options).unwrap();
+    zip.write_all(b"[InternetShortcut]\r\nURL=https://booth.pm/ja/items/3087170\r\n").unwrap();
+    zip.finish().unwrap();
+    let mut library = Library::open(data.path()).unwrap();
+    library.scan_root(assets.path(), CodePage::Other).unwrap();
+    let done: Vec<Outcome> = library.pending_files().into_iter().map(run).collect();
+    library.apply_work(&done).unwrap();
+    let item = id_of(&library, "lilToon");
+
+    let first = library.pending_lookups().remove(0);
+    assert_eq!(first.hint, None);
+    let card = Card { id: 1, name: "Something else".into(), shop: "x".into() };
+    library.apply_lookup(first, LookupResult::Candidates(vec![card])).unwrap();
+    assert!(library.pending_lookups().is_empty());
+
+    let read: Vec<Outcome> = library.pending_contents().into_iter().map(run).collect();
+    library.apply_work(&read).unwrap();
+    let again = library.pending_lookups();
+    assert_eq!(again.iter().map(|lookup| (lookup.item_id, lookup.hint)).collect::<Vec<_>>(), [(item, Some(3087170))]);
+    assert!(library.pending_contents().is_empty(), "the shortcut is read only once");
+}
+

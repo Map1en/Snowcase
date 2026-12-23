@@ -15,7 +15,7 @@ use diesel::sql_types::{BigInt, Text};
 use diesel::sqlite::{Sqlite, SqliteConnection};
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 
-pub use cache::{Cache, PackageKey, ScannedLicense, ScannedPackage};
+pub use cache::{Cache, PackageKey, ScannedLicense, ScannedPackage, ScannedShortcut, StoredLookup};
 pub use model::*;
 use schema::*;
 
@@ -291,6 +291,7 @@ impl Store {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn set_store_source(
         &mut self,
         item_id: ItemId,
@@ -299,6 +300,7 @@ impl Store {
         external_id: &str,
         title: &str,
         author: &str,
+        linked_by: LinkedBy,
     ) -> Result<()> {
         self.conn.transaction(|conn| {
             diesel::delete(
@@ -315,23 +317,87 @@ impl Store {
                     item_source::external_id.eq(external_id),
                     item_source::title.eq(title),
                     item_source::author.eq(author),
+                    item_source::linked_by.eq(linked_by),
                 ))
                 .execute(conn)?;
             Ok(())
         })
     }
 
-    pub fn set_cover(&mut self, item_id: ItemId, media: &Media, origin: ImageOrigin) -> Result<()> {
+    pub fn decline_store_source(&mut self, item_id: ItemId, store: StoreKind) -> Result<Vec<Media>> {
         self.conn.transaction(|conn| {
-            diesel::insert_or_ignore_into(media::table)
+            diesel::delete(
+                item_source::table
+                    .filter(item_source::item_id.eq(item_id))
+                    .filter(item_source::store.eq(store)),
+            )
+            .execute(conn)?;
+            diesel::insert_into(item_source::table)
                 .values((
-                    media::hash.eq(&media.hash),
-                    media::mime.eq(&media.mime),
-                    media::width.eq(media.width),
-                    media::height.eq(media.height),
-                    media::bytes.eq(media.bytes),
+                    item_source::item_id.eq(item_id),
+                    item_source::store.eq(store),
+                    item_source::linked_by.eq(LinkedBy::User),
                 ))
                 .execute(conn)?;
+
+            let from_store = item_image::table
+                .filter(item_image::item_id.eq(item_id))
+                .filter(item_image::origin.eq(ImageOrigin::Store));
+            let mut dropped: Vec<String> = from_store.select(item_image::media_hash).load(conn)?;
+            diesel::delete(from_store).execute(conn)?;
+            let (cover, small): (Option<String>, Option<String>) =
+                item::table.find(item_id).select((item::cover_media, item::cover_small)).first(conn)?;
+            if cover.is_some_and(|cover| dropped.contains(&cover)) {
+                let next: Option<String> = item_image::table
+                    .filter(item_image::item_id.eq(item_id))
+                    .order(item_image::position)
+                    .select(item_image::media_hash)
+                    .first(conn)
+                    .optional()?;
+                diesel::update(item::table.find(item_id))
+                    .set((
+                        item::cover_media.eq(next),
+                        item::cover_small.eq(None::<String>),
+                        item::updated_at.eq(now_ms()),
+                    ))
+                    .execute(conn)?;
+                dropped.extend(small);
+            }
+
+            let mut unused = Vec::new();
+            for hash in dropped {
+                let covers: i64 = item::table
+                    .filter(item::cover_media.eq(&hash).or(item::cover_small.eq(&hash)))
+                    .count()
+                    .get_result(conn)?;
+                let images: i64 =
+                    item_image::table.filter(item_image::media_hash.eq(&hash)).count().get_result(conn)?;
+                if covers + images == 0 {
+                    unused.extend(
+                        diesel::delete(media::table.find(&hash))
+                            .returning(Media::as_returning())
+                            .get_result(conn)
+                            .optional()?,
+                    );
+                }
+            }
+            Ok(unused)
+        })
+    }
+
+    pub fn set_cover(&mut self, item_id: ItemId, media: &Media, small: Option<&Media>, origin: ImageOrigin) -> Result<()> {
+        self.conn.transaction(|conn| {
+            for media in std::iter::once(media).chain(small) {
+                diesel::insert_or_ignore_into(media::table)
+                    .values((
+                        media::hash.eq(&media.hash),
+                        media::mime.eq(&media.mime),
+                        media::width.eq(media.width),
+                        media::height.eq(media.height),
+                        media::bytes.eq(media.bytes),
+                    ))
+                    .execute(conn)?;
+            }
             let position: i32 = item_image::table
                 .filter(item_image::item_id.eq(item_id))
                 .count()
@@ -346,7 +412,11 @@ impl Store {
                 ))
                 .execute(conn)?;
             diesel::update(item::table.find(item_id))
-                .set((item::cover_media.eq(&media.hash), item::updated_at.eq(now_ms())))
+                .set((
+                    item::cover_media.eq(&media.hash),
+                    item::cover_small.eq(small.map(|small| &small.hash)),
+                    item::updated_at.eq(now_ms()),
+                ))
                 .execute(conn)?;
             Ok(())
         })

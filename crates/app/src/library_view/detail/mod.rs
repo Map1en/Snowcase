@@ -154,6 +154,25 @@ impl LibraryView {
             }
             rows = rows.child(attribute_row(tr!(cx, label), cell, theme));
         }
+        if let Some((_, title)) = library.booth_page(id) {
+            empty = false;
+            let cell = h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(div().min_w_0().px_2().text_sm().truncate().child(title.to_owned()))
+                .child(
+                    Button::new("unlink-booth")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Close)
+                        .tooltip(tr!(cx, "booth.unlink"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.change(cx, move |library| library.unlink_booth(id));
+                        })),
+                );
+            rows = rows.child(attribute_row("BOOTH".into(), cell, theme));
+        }
         if let Some(summary) = self.license_summary(id, library, cx) {
             empty = false;
             rows = rows.child(attribute_row(tr!(cx, "license.label"), summary, theme));

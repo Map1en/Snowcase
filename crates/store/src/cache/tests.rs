@@ -94,3 +94,23 @@ fn saved_licenses_load_back_and_a_rescan_replaces_the_row() {
 
     assert_eq!(Cache::open(dir.path()).unwrap().load_licenses().unwrap(), scanned);
 }
+
+#[test]
+fn lookups_shortcuts_and_the_daily_budget_survive_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cache = Cache::open(dir.path()).unwrap();
+    let found = StoredLookup { item_id: 3, title: "Hair".into(), rules: 1, status: "candidates".into(), candidates: Some("[]".into()) };
+    cache.save_lookup(&found).unwrap();
+    let redone = StoredLookup { status: "confirmed".into(), candidates: None, ..found };
+    cache.save_lookup(&redone).unwrap();
+    cache.save_shortcuts(&[ScannedShortcut { key: key("aa", "Hair/BOOTH.url"), booth_id: Some(7) }]).unwrap();
+    cache.spend_budget("2026-12-01", 2).unwrap();
+    cache.spend_budget("2026-12-01", 3).unwrap();
+    drop(cache);
+
+    let mut cache = Cache::open(dir.path()).unwrap();
+    assert_eq!(cache.load_lookups().unwrap(), [redone]);
+    assert_eq!(cache.load_shortcuts().unwrap()[0].booth_id, Some(7));
+    assert_eq!(cache.budget_used("2026-12-01").unwrap(), 5);
+    assert_eq!(cache.budget_used("2026-12-02").unwrap(), 0);
+}

@@ -205,3 +205,24 @@ fn pick(rng: &mut StdRng, len: usize) -> usize {
 
 #[cfg(test)]
 mod tests;
+
+const BOOTH_ID: u64 = 42;
+const BOOTH_PICTURE: &str = "https://booth.pximg.net/u/i/42/cover_base_resized.jpg";
+
+pub fn booth_site(query: &str, download: &str) -> Vec<(String, Vec<u8>)> {
+    let search = format!(
+        r#"<ul><li class="item-card" data-product-brand="shop" data-product-id="{BOOTH_ID}" data-product-name="{query} (BOOTH)"></li></ul>"#
+    );
+    let listing = format!(
+        r#"{{"id": {BOOTH_ID}, "name": "{query} (BOOTH)", "url": "https://shop.booth.pm/items/{BOOTH_ID}",
+            "shop": {{"name": "Booth Shop", "subdomain": "shop"}},
+            "images": [{{"original": "{BOOTH_PICTURE}"}}],
+            "variations": [{{"downloadables": [{{"name": "{download}"}}]}}]}}"#
+    );
+    vec![
+        (snowcase_booth::search_url(query), search.into_bytes()),
+        (snowcase_booth::listing_url(BOOTH_ID), listing.into_bytes()),
+        (BOOTH_PICTURE.to_owned(), b"large picture".to_vec()),
+        (snowcase_booth::small_image_url(BOOTH_PICTURE).unwrap(), b"small picture".to_vec()),
+    ]
+}

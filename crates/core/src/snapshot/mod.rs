@@ -2,9 +2,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use snowcase_store::{Blob, BlobId, BlobLocation, Catalog, Facet, FacetKey, FacetNode, FacetOrigin, Folder, FolderId, Item, ItemFile, ItemId, NodeTag, PackageKey, Root, RootId, StoreKind, Tag};
+use snowcase_store::{Blob, BlobId, BlobLocation, Catalog, Facet, FacetKey, FacetNode, FacetOrigin, Folder, FolderId, Item, ItemFile, ItemId, NodeTag, PackageKey, Root, RootId, Tag};
 
 use facts::facts_of;
+
+use crate::lookup::LookupState;
 
 mod facts;
 mod hints;
@@ -79,6 +81,8 @@ pub struct Snapshot {
     pub(crate) facts: HashMap<ItemId, ItemFacts>,
     pub(crate) packages: Arc<HashMap<PackageKey, Arc<PackageSummary>>>,
     pub(crate) licenses: Arc<licenses::Licenses>,
+    pub(crate) lookups: Arc<HashMap<ItemId, LookupState>>,
+    pub(crate) shortcuts: Arc<HashMap<PackageKey, Option<u64>>>,
     pub(crate) media_dir: PathBuf,
     index: index::Index,
 }
@@ -91,6 +95,8 @@ impl Snapshot {
             facts,
             packages: Arc::default(),
             licenses: Arc::default(),
+            lookups: Arc::default(),
+            shortcuts: Arc::default(),
             media_dir: PathBuf::new(),
             index: index::Index::default(),
         }
@@ -135,17 +141,26 @@ impl Snapshot {
     }
 
     pub fn cover_path(&self, id: ItemId) -> Option<PathBuf> {
-        let hash = self.item(id)?.cover_media.as_deref()?;
-        let media = self.catalog.media.iter().find(|media| media.hash == hash)?;
-        Some(media_path(&self.media_dir, hash, &media.mime))
+        self.media_file(self.item(id)?.cover_media.as_deref()?)
+    }
+
+    pub fn cover_small_path(&self, id: ItemId) -> Option<PathBuf> {
+        self.media_file(self.item(id)?.cover_small.as_deref()?)
+    }
+
+    fn media_file(&self, hash: &str) -> Option<PathBuf> {
+        let media = &self.catalog.media;
+        let ix = media.binary_search_by(|media| media.hash.as_str().cmp(hash)).ok()?;
+        Some(media_path(&self.media_dir, hash, &media[ix].mime))
+    }
+
+    pub fn lookup(&self, id: ItemId) -> Option<&LookupState> {
+        self.lookups.get(&id)
     }
 
     pub fn booth_page(&self, id: ItemId) -> Option<(&str, &str)> {
-        self.catalog
-            .sources
-            .iter()
-            .find(|source| source.item_id == id && source.store == StoreKind::Booth)
-            .and_then(|source| Some((source.url.as_deref()?, source.title.as_deref().unwrap_or_default())))
+        let source = &self.catalog.sources[*self.index.booth.get(&id)?];
+        Some((source.url.as_deref()?, source.title.as_deref().unwrap_or_default()))
     }
 
     pub(crate) fn node_tags_of(&self, id: ItemId) -> impl Iterator<Item = &NodeTag> {

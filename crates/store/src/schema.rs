@@ -51,6 +51,7 @@ diesel::table! {
         title -> Text,
         note -> Text,
         cover_media -> Nullable<Text>,
+        cover_small -> Nullable<Text>,
         created_at -> BigInt,
         updated_at -> BigInt,
     }
@@ -94,6 +95,7 @@ diesel::table! {
         title -> Nullable<Text>,
         author -> Nullable<Text>,
         account -> Nullable<Text>,
+        linked_by -> Text,
     }
 }
 
@@ -134,7 +136,6 @@ diesel::table! {
 
 diesel::joinable!(blob_location -> blob (blob_id));
 diesel::joinable!(blob_location -> root (root_id));
-diesel::joinable!(item -> media (cover_media));
 diesel::joinable!(item_file -> item (item_id));
 diesel::joinable!(item_folder -> folder (folder_id));
 diesel::joinable!(item_folder -> item (item_id));

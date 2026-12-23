@@ -8,10 +8,12 @@ use gpui_kit::*;
 use snowcase_core::StoreError;
 use snowcase_core::ingest::names::CodePage;
 use snowcase_core::ingest::scan::read_root;
-use snowcase_booth as booth;
-use snowcase_core::ItemId;
-use snowcase_core::library::{Library, Outcome, Picture, ScanReport, StorePage, Work, run};
+use snowcase_core::library::{Library, Outcome, ScanReport, Work, run};
 use snowcase_core::snapshot::Snapshot;
+
+mod lookup;
+
+pub use lookup::{BoothAccess, Halt};
 
 type Job = Box<dyn FnOnce(&mut Library) + Send>;
 
@@ -72,6 +74,7 @@ pub struct LibraryStore {
     sent: u64,
     shown: u64,
     background: Background,
+    lookups: lookup::Lookups,
     _writer: Option<Task<()>>,
 }
 
@@ -95,6 +98,7 @@ impl LibraryStore {
                     sent: 0,
                     shown: 0,
                     background: Background::default(),
+                    lookups: lookup::Lookups::default(),
                     _writer: Some(writer),
                 }
             }
@@ -107,6 +111,7 @@ impl LibraryStore {
                 sent: 0,
                 shown: 0,
                 background: Background::default(),
+                lookups: lookup::Lookups::default(),
                 _writer: None,
             },
         }
@@ -126,27 +131,6 @@ impl LibraryStore {
 
     pub fn progress(&self) -> &Progress {
         &self.background.progress
-    }
-
-    pub fn link_booth(&mut self, id: ItemId, booth_id: u64, cx: &mut Context<Self>) -> Task<Result<(), String>> {
-        let fetched = cx.background_spawn(async move { booth::fetch(booth_id) });
-        cx.spawn(async move |this, cx| {
-            let (item, image) = fetched.await?;
-            let page = StorePage {
-                external_id: item.id.to_string(),
-                name: item.name,
-                shop: item.shop,
-                url: item.url,
-            };
-            let picture = image.map(|image| Picture {
-                bytes: image.bytes,
-                mime: image.mime,
-            });
-            let written = this
-                .update(cx, |this, cx| this.change(cx, move |library| library.link_booth(id, &page, picture.as_ref())))
-                .map_err(|error| error.to_string())?;
-            written.await.ok_or_else(|| "the library could not be written".to_owned())
-        })
     }
 
     pub fn is_scanning(&self) -> bool {
@@ -209,6 +193,7 @@ impl LibraryStore {
                     this.scanning.unsupported = unsupported;
                 }
                 this.start_background(cx);
+                this.start_lookup(cx);
                 cx.notify();
             })
             .ok();
@@ -400,6 +385,8 @@ fn finish(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp) {
         cx.notify();
         if again {
             this.start_background(cx);
+        } else {
+            this.start_lookup(cx);
         }
     })
     .ok();

@@ -5,6 +5,7 @@ use std::path::Path;
 use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
 use diesel::sql_types::Integer;
+
 use diesel::sqlite::SqliteConnection;
 use snowcase_formats::PackageAsset;
 
@@ -40,6 +41,46 @@ diesel::table! {
         vn3 -> Nullable<Text>,
         error -> Nullable<Text>,
     }
+}
+
+diesel::table! {
+    shortcut (fingerprint, member) {
+        fingerprint -> Text,
+        member -> Text,
+        booth_id -> Nullable<BigInt>,
+    }
+}
+
+diesel::table! {
+    lookup (item_id) {
+        item_id -> BigInt,
+        title -> Text,
+        rules -> Integer,
+        status -> Text,
+        candidates -> Nullable<Text>,
+    }
+}
+
+diesel::table! {
+    budget (day) {
+        day -> Text,
+        used -> Integer,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScannedShortcut {
+    pub key: PackageKey,
+    pub booth_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredLookup {
+    pub item_id: i64,
+    pub title: String,
+    pub rules: i32,
+    pub status: String,
+    pub candidates: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -111,6 +152,23 @@ impl Cache {
                  vn3 TEXT,
                  error TEXT,
                  PRIMARY KEY (fingerprint, member)
+             );
+             CREATE TABLE IF NOT EXISTS shortcut (
+                 fingerprint TEXT NOT NULL,
+                 member TEXT NOT NULL,
+                 booth_id BIGINT,
+                 PRIMARY KEY (fingerprint, member)
+             );
+             CREATE TABLE IF NOT EXISTS lookup (
+                 item_id BIGINT PRIMARY KEY NOT NULL,
+                 title TEXT NOT NULL,
+                 rules INTEGER NOT NULL,
+                 status TEXT NOT NULL,
+                 candidates TEXT
+             );
+             CREATE TABLE IF NOT EXISTS budget (
+                 day TEXT PRIMARY KEY NOT NULL,
+                 used INTEGER NOT NULL
              );
              PRAGMA user_version = {VERSION};"
         ))?;
@@ -197,6 +255,73 @@ impl Cache {
                 result: error.map_or(Ok(vn3), Err),
             })
             .collect())
+    }
+
+    pub fn save_shortcuts(&mut self, scanned: &[ScannedShortcut]) -> Result<()> {
+        self.conn.transaction(|conn| {
+            for scan in scanned {
+                diesel::replace_into(shortcut::table)
+                    .values((
+                        shortcut::fingerprint.eq(&scan.key.fingerprint),
+                        shortcut::member.eq(&scan.key.member),
+                        shortcut::booth_id.eq(scan.booth_id),
+                    ))
+                    .execute(conn)?;
+            }
+            Ok::<_, diesel::result::Error>(())
+        })?;
+        Ok(())
+    }
+
+    pub fn load_shortcuts(&mut self) -> Result<Vec<ScannedShortcut>> {
+        let rows: Vec<(String, String, Option<i64>)> = shortcut::table
+            .order((shortcut::fingerprint, shortcut::member))
+            .load(&mut self.conn)?;
+        Ok(rows
+            .into_iter()
+            .map(|(fingerprint, member, booth_id)| ScannedShortcut { key: PackageKey { fingerprint, member }, booth_id })
+            .collect())
+    }
+
+    pub fn save_lookup(&mut self, stored: &StoredLookup) -> Result<()> {
+        diesel::replace_into(lookup::table)
+            .values((
+                lookup::item_id.eq(stored.item_id),
+                lookup::title.eq(&stored.title),
+                lookup::rules.eq(stored.rules),
+                lookup::status.eq(&stored.status),
+                lookup::candidates.eq(&stored.candidates),
+            ))
+            .execute(&mut self.conn)?;
+        Ok(())
+    }
+
+    pub fn load_lookups(&mut self) -> Result<Vec<StoredLookup>> {
+        let rows: Vec<(i64, String, i32, String, Option<String>)> =
+            lookup::table.order(lookup::item_id).load(&mut self.conn)?;
+        Ok(rows
+            .into_iter()
+            .map(|(item_id, title, rules, status, candidates)| StoredLookup { item_id, title, rules, status, candidates })
+            .collect())
+    }
+
+    pub fn budget_used(&mut self, day: &str) -> Result<i32> {
+        Ok(budget::table
+            .find(day)
+            .select(budget::used)
+            .first(&mut self.conn)
+            .optional()?
+            .unwrap_or(0))
+    }
+
+    pub fn spend_budget(&mut self, day: &str, requests: i32) -> Result<()> {
+        diesel::insert_into(budget::table)
+            .values((budget::day.eq(day), budget::used.eq(requests)))
+            .on_conflict(budget::day)
+            .do_update()
+            .set(budget::used.eq(budget::used + requests))
+            .execute(&mut self.conn)?;
+        Ok(())
     }
 
     pub fn load_packages(&mut self) -> Result<Vec<ScannedPackage>> {
