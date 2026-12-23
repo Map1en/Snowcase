@@ -266,7 +266,7 @@ fn the_other_candidates_are_compared_once_and_a_forgotten_lookup_starts_over() {
 fn a_purchase_with_the_same_file_name_says_which_product_an_item_is() {
     let (data, _assets, mut library) =
         library_with(&[("Shinano/Shinano.unitypackage", b"a"), ("Bobcut/Bob_v1.0.unitypackage", b"b"), ("Coat/Coat_v1.0.unitypackage", b"c"), ("Other/Other.unitypackage", b"d")]);
-    let purchase = |id, files: &[&str]| Purchase { id, files: files.iter().map(|file| (*file).to_owned()).collect() };
+    let purchase = |id, files: &[&str]| Purchase { id, files: files.iter().map(|file| (*file).to_owned()).collect(), ..Purchase::default() };
     let hint = |library: &Library, title: &str| library.pending_lookup(id_of(library, title)).unwrap().hint;
 
     let matched = library
@@ -301,7 +301,7 @@ fn an_update_is_offered_only_for_a_newer_release_of_the_same_file_that_is_not_he
         (4, &["Bag_v2026.08.24.zip"]),
         (5, &["Ring_v1.0.0.zip"]),
     ];
-    let purchases = sold.map(|(id, files)| Purchase { id, files: files.iter().map(|file| (*file).to_owned()).collect() });
+    let purchases = sold.map(|(id, files)| Purchase { id, files: files.iter().map(|file| (*file).to_owned()).collect(), ..Purchase::default() });
     library.set_purchases(&purchases).unwrap();
     assert_eq!(library.update_count(), 0);
 
@@ -318,4 +318,49 @@ fn an_update_is_offered_only_for_a_newer_release_of_the_same_file_that_is_not_he
     assert_eq!(library.update_count(), 1);
     library.set_purchases(&[]).unwrap();
     assert_eq!(library.update_count(), 0);
+}
+
+#[test]
+fn purchases_without_a_local_file_are_listed_with_the_link_to_their_order() {
+    let (data, assets, mut library) = library_with(&[
+        ("Hat_v1.0/Hat_v1.0.unitypackage", b"hat"),
+        ("Unpacked Dress/Unpacked Dress.fbx", b"dress"),
+        ("PSD/PSD.unitypackage", b"psd"),
+        ("star&sea brooch!/star&sea brooch!.unitypackage", b"ring"),
+        ("Deleted/Deleted.unitypackage", b"deleted"),
+    ]);
+    let sold = |id: u64, files: &[&str]| Purchase {
+        id,
+        name: format!("Product {id}"),
+        shop: "Shop".into(),
+        link: "https://accounts.booth.pm/library?page=1".into(),
+        files: files.iter().map(|file| (*file).to_owned()).collect(),
+    };
+    library
+        .set_purchases(&[
+            sold(1, &["Hat_v2.0.zip", "Hat_PSD.zip"]),
+            sold(2, &["Unpacked_Dress_v1.0.zip"]),
+            sold(3, &["Shoes.zip", "PSD.zip"]),
+            sold(4, &["Bag.zip", "PSD.zip"]),
+            sold(5, &[]),
+            sold(6, &["Deleted.zip"]),
+            sold(7, &["star_sea_brooch_.zip"]),
+        ])
+        .unwrap();
+    assert_eq!(library.unread_orders(&[31, 32]), [31, 32]);
+    library.save_order(31, &[3]).unwrap();
+    library.save_order(32, &[1, 2]).unwrap();
+    assert!(library.missing_purchases().iter().all(|product| product.id != 6));
+    fs::remove_file(assets.path().join("Deleted/Deleted.unitypackage")).unwrap();
+    library.scan_root(assets.path(), CodePage::Other).unwrap();
+    drop(library);
+
+    let mut library = Library::open(data.path()).unwrap();
+    assert!(library.unread_orders(&[31, 32]).is_empty());
+    let missing: Vec<(u64, String)> = library.missing_purchases().into_iter().map(|product| (product.id, product.link)).collect();
+    let page = "https://accounts.booth.pm/library?page=1".to_owned();
+    assert_eq!(missing, [(3, "https://accounts.booth.pm/orders/31".to_owned()), (4, page.clone()), (6, page)]);
+
+    library.forget_purchases().unwrap();
+    assert!(library.missing_purchases().is_empty() && library.unread_orders(&[31]) == [31]);
 }

@@ -98,7 +98,7 @@ fn purchases_are_read_with_every_file_name_and_the_next_page_is_noticed() {
         let files: String = files.iter().map(|file| format!(r#"<div class="break-words"><div class="text-14">{file}</div></div>"#)).collect();
         format!(
             r#"<a href="https://booth.pm/ja/items/{id}"><img class="l-library-item-thumbnail" src="https://booth.pximg.net/i/1/a.jpg" /></a>
-            <a href="https://booth.pm/ja/items/{id}"><div class="font-bold">Name</div></a><div class="text-14 text-text-gray600">Shop</div>{files}"#
+            <a href="https://booth.pm/ja/items/{id}"><div class="font-bold">Name</div></a><img alt="Shop &amp; Co" class="icon" /><div class="text-14 text-text-gray600">Shop</div>{files}"#
         )
     };
     let page = format!(
@@ -107,8 +107,25 @@ fn purchases_are_read_with_every_file_name_and_the_next_page_is_noticed() {
         product(22, &[]),
     );
 
-    let purchases = parse_purchases(&page);
+    let purchases = parse_purchases(&page, "https://example.com/page");
 
-    assert_eq!(purchases, [Purchase { id: 11, files: vec!["Hair_v1.zip".into(), "Hair & Ribbon.zip".into()] }, Purchase { id: 22, files: Vec::new() }]);
+    let sold = |id, files: &[&str]| Purchase {
+        id,
+        name: "Name".into(),
+        shop: "Shop & Co".into(),
+        link: "https://example.com/page".into(),
+        files: files.iter().map(|file| (*file).to_owned()).collect(),
+    };
+    assert_eq!(purchases, [sold(11, &["Hair_v1.zip", "Hair & Ribbon.zip"]), sold(22, &[])]);
     assert!(has_page(&page, 2) && has_page(&page, 13) && !has_page(&page, 3));
+}
+
+#[test]
+fn orders_and_the_products_in_an_order_are_read_once_each() {
+    let list = r#"<a href="/orders/12">x</a><a href="/orders/12">y</a><a href="/orders/9">z</a><a href="/orders?page=2">2</a>"#;
+    assert_eq!(parse_orders(list), [9, 12]);
+    assert!(has_page(list, 2));
+    let order = r#"<a class="nav" href="https://shop.booth.pm/items/77">Hat</a><a class="nav" href="https://booth.pm/ja/items/78">Bag</a>
+        <a class="recommended" href="https://booth.pm/ja/items/5">Other</a>"#;
+    assert_eq!(parse_order_products(order), [77, 78]);
 }

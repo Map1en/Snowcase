@@ -7,6 +7,7 @@ use snowcase_store::{Cache, ItemId, PackageKey, RootId, Store, StoreError};
 
 use crate::ingest::scan::ArchiveCache;
 use crate::ingest::vn3::PARSER_VERSION;
+use crate::purchases::Purchases;
 use crate::snapshot::{Condition, GalleryPicture, Licenses, PackageSummary, Snapshot, record};
 
 mod backup;
@@ -61,14 +62,14 @@ impl Library {
             let licenses = cache.load_licenses()?;
             let shortcuts = cache.load_shortcuts()?;
             let lookups = cache.load_lookups()?;
-            let purchases = cache.load_purchases()?;
+            let purchases = lookup::load_purchases(&mut cache)?;
             Ok((cache, project_scans, packages, gallery, pictures, licenses, shortcuts, lookups, purchases))
         });
         let (cache, project_scans, packages, gallery, pictures, scanned_licenses, shortcuts, lookups, purchases) = match opened {
             Ok(opened) => opened,
             Err(_) => {
                 Cache::remove(dir)?;
-                (Cache::open(dir)?, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
+                (Cache::open(dir)?, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Purchases::default())
             }
         };
         let mut snapshot = Snapshot::new(catalog);
@@ -113,7 +114,7 @@ impl Library {
                 .map(|scanned| (scanned.key, scanned.booth_id.and_then(|id| u64::try_from(id).ok())))
                 .collect(),
         );
-        snapshot.purchases = Arc::new(lookup::purchases_of(purchases));
+        snapshot.purchases = Arc::new(purchases);
         let lookups = lookups.into_iter().filter_map(lookup::restore);
         let current = lookups.filter(|(id, state)| snapshot.item(*id).is_some_and(|item| state.title.lines().next() == Some(item.title.as_str()))).collect();
         snapshot.lookups = Arc::new(current);

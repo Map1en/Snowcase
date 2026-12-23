@@ -8,7 +8,8 @@ use facts::facts_of;
 
 use crate::ingest::project::ProjectScan;
 use crate::library::Edit;
-use crate::lookup::{Lookup, LookupState, LookupSummary, Purchases, Status};
+use crate::lookup::{Lookup, LookupState, LookupSummary, Status};
+use crate::purchases::Purchases;
 
 mod conditions;
 mod disk;
@@ -259,13 +260,14 @@ impl Snapshot {
         ids.into_iter().filter_map(|tag| self.tag(tag)).collect()
     }
 
+    pub(crate) fn is_present(&self, blob: BlobId) -> bool {
+        let locations = self.index.locations.get(&blob).into_iter().flatten();
+        locations.map(|ix| &self.catalog.locations[*ix]).any(|location| location.state == LocationState::Present)
+    }
+
     pub fn has_node(&self, node: &FacetNode) -> bool {
-        let present = |blob: BlobId| {
-            let locations = self.index.locations.get(&blob).into_iter().flatten();
-            locations.map(|ix| &self.catalog.locations[*ix]).any(|location| location.state == LocationState::Present)
-        };
         self.item(node.item_id).is_some()
-            && node.blob_id.is_none_or(|blob| self.item_file(node.item_id, blob).is_some() && present(blob))
+            && node.blob_id.is_none_or(|blob| self.item_file(node.item_id, blob).is_some() && self.is_present(blob))
     }
 
     pub fn tag_counts(&self) -> Vec<(&Tag, usize)> {

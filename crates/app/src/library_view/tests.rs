@@ -1579,7 +1579,7 @@ fn an_item_with_a_newer_release_is_marked_filtered_and_explained(cx: &mut TestAp
     let id = library.items().iter().find(|item| item.title.starts_with("Coat")).unwrap().id;
     let item = BoothItem { id: 7, name: "Coat".into(), shop: "Shop".into(), url: "https://shop.booth.pm/items/7".into() };
     library.link_booth(id, &StorePage::new(&item, &[]), None, None).unwrap();
-    library.set_purchases(&[Purchase { id: 7, files: vec!["Coat_v1.1.zip".into()] }]).unwrap();
+    library.set_purchases(&[Purchase { id: 7, files: vec!["Coat_v1.1.zip".into()], ..Purchase::default() }]).unwrap();
     let (window, view) = open_library(library, cx);
     assert_eq!(count(window, "update", cx), 1);
 

@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -118,11 +117,9 @@ static DATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|[\s_\-])\d{6,8}(
 static CAMEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([a-z])([A-Z])").unwrap());
 static SEPARATORS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s_.\-]+").unwrap());
 static TAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)[_\- ]?v?\d+(\.\d+)+.*$").unwrap());
-static LOOSE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s_\-.()\[\]【】]+").unwrap());
 
 pub(crate) fn loose(text: &str) -> String {
-    let normalized: String = text.nfkc().collect::<String>().to_lowercase();
-    LOOSE.replace_all(&normalized, "").into_owned()
+    text.nfkc().flat_map(char::to_lowercase).filter(|c| c.is_alphanumeric()).collect()
 }
 
 pub fn query_of(title: &str) -> Option<String> {
@@ -140,7 +137,7 @@ pub(crate) fn download_name(name: &str) -> Option<&str> {
     name.rsplit(['/', '\\']).next().filter(|name| EXTENSION.is_match(name))
 }
 
-fn download_key(name: &str) -> Option<String> {
+pub(crate) fn download_key(name: &str) -> Option<String> {
     let name = EXTENSION.replace(download_name(name)?, "");
     let name = TAIL.replace(&name, "");
     let name = DATE.replace_all(&name, "");
@@ -149,42 +146,6 @@ fn download_key(name: &str) -> Option<String> {
 
 fn same_download(local: &str, remote: &str) -> bool {
     download_key(local).is_some_and(|local| download_key(remote) == Some(local))
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct Purchases {
-    pub(crate) files: HashMap<u64, Vec<String>>,
-    exact: HashMap<String, Option<u64>>,
-    close: HashMap<String, Option<u64>>,
-}
-
-fn exact_key(name: &str) -> Option<String> {
-    Some(download_name(name)?.nfkc().collect::<String>().to_lowercase())
-}
-
-impl Purchases {
-    pub(crate) fn new(files: impl IntoIterator<Item = (u64, String)>) -> Self {
-        let mut purchases = Self::default();
-        for (id, file) in files {
-            for (known, key) in [(&mut purchases.exact, exact_key(&file)), (&mut purchases.close, download_key(&file))] {
-                let Some(key) = key else {
-                    continue;
-                };
-                known.entry(key).and_modify(|known| *known = known.filter(|known| *known == id)).or_insert(Some(id));
-            }
-            purchases.files.entry(id).or_default().push(file);
-        }
-        purchases
-    }
-
-    pub(crate) fn product_of(&self, names: &[String]) -> Option<u64> {
-        let only = |known: &HashMap<String, Option<u64>>, key: fn(&str) -> Option<String>| {
-            let mut found = names.iter().filter_map(|name| known.get(&key(name)?));
-            let first = found.next()?;
-            found.all(|other| other == first).then_some(*first)?
-        };
-        only(&self.exact, exact_key).or_else(|| only(&self.close, download_key))
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

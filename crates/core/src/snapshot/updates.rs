@@ -55,13 +55,13 @@ impl Snapshot {
     pub(super) fn find_updates(&self) -> HashMap<ItemId, Update> {
         let mut owned: HashMap<u64, Vec<ItemId>> = HashMap::new();
         for id in self.index.booth.keys() {
-            if let Some(product) = self.booth_id(*id).filter(|product| self.purchases.files.contains_key(product)) {
+            if let Some(product) = self.booth_id(*id).filter(|product| self.purchases.files_of(*product).is_some()) {
                 owned.entry(product).or_default().push(*id);
             }
         }
         let mut updates = HashMap::new();
         for (product, items) in owned {
-            let sold = newest(&self.purchases.files[&product]);
+            let sold = newest(self.purchases.files_of(product).unwrap_or_default());
             let mine: Vec<(ItemId, HashMap<String, Release>)> =
                 items.into_iter().map(|id| (id, newest(&self.download_names(id)))).collect();
             let have = |title: &String| mine.iter().filter_map(|(_, files)| files.get(title)).map(|release| &release.numbers).max();

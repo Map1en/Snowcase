@@ -154,24 +154,51 @@ pub fn parse_search(html: &str) -> Vec<Card> {
         .collect()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Purchase {
     pub id: u64,
+    pub name: String,
+    pub shop: String,
+    pub link: String,
     pub files: Vec<String>,
 }
 
 static ITEM_LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"/items/(\d+)""#).unwrap());
+static PRODUCT_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"font-bold[^"]*">([^<]*)<"#).unwrap());
+static PRODUCT_SHOP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"<img alt="([^"]*)""#).unwrap());
+static ORDER_LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"href="/orders/(\d+)""#).unwrap());
+static ORDER_PRODUCT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"class="nav" href="https://[^"/]+/(?:[a-z-]+/)?items/(\d+)""#).unwrap());
 static FILE_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"<div class="text-14">([^<]*)</div>"#).unwrap());
 
-pub fn parse_purchases(html: &str) -> Vec<Purchase> {
+pub fn parse_purchases(html: &str, link: &str) -> Vec<Purchase> {
     html.split("l-library-item-thumbnail")
         .skip(1)
         .filter_map(|product| {
             let id = ITEM_LINK.captures(product)?[1].parse().ok()?;
             let files = FILE_NAME.captures_iter(product).map(|file| unescape(file[1].trim())).collect();
-            Some(Purchase { id, files })
+            let text = |pattern: &Regex| pattern.captures(product).map(|found| unescape(found[1].trim())).unwrap_or_default();
+            Some(Purchase { id, name: text(&PRODUCT_NAME), shop: text(&PRODUCT_SHOP), link: link.to_owned(), files })
         })
         .collect()
+}
+
+fn numbers(pattern: &Regex, html: &str) -> Vec<u64> {
+    let mut found: Vec<u64> = pattern.captures_iter(html).filter_map(|number| number[1].parse().ok()).collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+pub fn parse_orders(html: &str) -> Vec<u64> {
+    numbers(&ORDER_LINK, html)
+}
+
+pub fn parse_order_products(html: &str) -> Vec<u64> {
+    numbers(&ORDER_PRODUCT, html)
+}
+
+pub fn order_url(order: u64) -> String {
+    format!("{ACCOUNTS}orders/{order}")
 }
 
 pub fn has_page(html: &str, page: usize) -> bool {

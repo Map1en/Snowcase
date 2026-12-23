@@ -130,6 +130,7 @@ impl Shell {
             .p_6()
             .child(div().text_lg().font_semibold().child(tr!(cx, "nav.tools")))
             .child(self.render_projects(cx))
+            .children(self.store.read(cx).can_sign_in().then(|| self.render_missing(cx)))
             .child(self.render_tidy(cx))
             .child(self.render_copies(cx))
             .into_any_element()

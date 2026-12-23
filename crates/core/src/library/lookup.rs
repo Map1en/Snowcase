@@ -3,10 +3,11 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use snowcase_booth::Purchase;
-use snowcase_store::{Item, ItemId, LinkedBy, StoreError, StoreKind, StoredLookup};
+use snowcase_store::{Cache, Item, ItemId, LinkedBy, StoreError, StoreKind, StoredLookup, StoredProduct};
 
 use super::{Library, StorePage};
-use crate::lookup::{Lookup, LookupResult, LookupState, Purchases, RULES, Status, query_of};
+use crate::lookup::{Lookup, LookupResult, LookupState, RULES, Status, download_name, query_of};
+use crate::purchases::{Purchases, local_keys};
 use crate::snapshot::Snapshot;
 
 pub(super) fn restore(stored: StoredLookup) -> Option<(ItemId, LookupState)> {
@@ -19,8 +20,26 @@ pub(super) fn restore(stored: StoredLookup) -> Option<(ItemId, LookupState)> {
     Some((ItemId(stored.item_id), LookupState { title: stored.title, rules: stored.rules, status, candidates }))
 }
 
-pub(super) fn purchases_of(files: Vec<(i64, String)>) -> Purchases {
-    Purchases::new(files.into_iter().filter_map(|(id, file)| Some((u64::try_from(id).ok()?, file))))
+pub(super) fn load_purchases(cache: &mut Cache) -> Result<Purchases, StoreError> {
+    let mut files: HashMap<i64, Vec<String>> = HashMap::new();
+    for (id, file) in cache.load_purchases()? {
+        files.entry(id).or_default().push(file);
+    }
+    let mut products = cache.load_products()?;
+    let named: HashSet<i64> = products.iter().map(|product| product.booth_id).collect();
+    let unnamed = files.keys().filter(|id| !named.contains(id));
+    products.extend(unnamed.map(|id| StoredProduct { booth_id: *id, name: String::new(), shop: String::new(), link: String::new() }));
+    let purchases = products.into_iter().filter_map(|product| {
+        Some(Purchase {
+            id: u64::try_from(product.booth_id).ok()?,
+            files: files.get(&product.booth_id).cloned().unwrap_or_default(),
+            name: product.name,
+            shop: product.shop,
+            link: product.link,
+        })
+    });
+    let orders = cache.load_orders()?.into_iter().filter_map(|(order, product)| Some((u64::try_from(order).ok()?, u64::try_from(product).ok()?)));
+    Ok(Purchases::new(purchases, orders))
 }
 
 impl Snapshot {
@@ -30,6 +49,23 @@ impl Snapshot {
 
     pub fn pending_lookups(&self) -> Vec<Lookup> {
         self.lookups_of(self.items().iter().rev())
+    }
+
+    pub fn has_purchases(&self) -> bool {
+        self.purchases.has_names()
+    }
+
+    pub fn unread_orders(&self, orders: &[u64]) -> Vec<u64> {
+        self.purchases.unread_orders(orders)
+    }
+
+    pub fn missing_purchases(&self) -> Vec<Purchase> {
+        let files = || self.catalog.files.iter().filter(|file| self.is_present(file.blob_id));
+        let here: HashSet<ItemId> = files().map(|file| file.item_id).collect();
+        let items = || self.items().iter().filter(|item| here.contains(&item.id));
+        let linked = items().filter_map(|item| self.booth_id(item.id)).collect();
+        let names = files().flat_map(|file| [Some(&file.file_name), file.display_name.as_ref(), file.extracted_from_path.as_ref()]);
+        self.purchases.missing(&linked, &local_keys(names.flatten(), items().map(|item| &item.title)))
     }
 
     pub(crate) fn download_names(&self, id: ItemId) -> Vec<String> {
@@ -60,7 +96,9 @@ impl Snapshot {
             .filter_map(|item| {
                 let files = self.item_files(item.id);
                 let names = self.download_names(item.id);
-                let purchase = self.purchases.product_of(&names);
+                let unpacked = names.iter().all(|name| download_name(name).is_none());
+                let title = unpacked.then(|| format!("{}.zip", item.title));
+                let purchase = self.purchases.product_of(title.as_ref().map_or(names.as_slice(), std::slice::from_ref));
                 let hint = purchase
                     .or_else(|| files.iter().find_map(|file| hints.get(self.fingerprint(file.blob_id)?).copied()));
                 let folder = self.package_roots(item.id).into_iter().min().and_then(|root| root.split('/').nth(2));
@@ -144,12 +182,37 @@ impl Library {
             .filter_map(|purchase| Some((i64::try_from(purchase.id).ok()?, &purchase.files)))
             .flat_map(|(id, files)| files.iter().map(move |file| (id, file.clone())))
             .collect();
-        self.cache.replace_purchases(&files)?;
-        let snapshot = Arc::make_mut(&mut self.snapshot);
-        snapshot.purchases = Arc::new(purchases_of(files));
-        snapshot.reindex();
+        let products: Vec<StoredProduct> = purchases
+            .iter()
+            .filter_map(|purchase| {
+                Some(StoredProduct {
+                    booth_id: i64::try_from(purchase.id).ok()?,
+                    name: purchase.name.clone(),
+                    shop: purchase.shop.clone(),
+                    link: purchase.link.clone(),
+                })
+            })
+            .collect();
+        self.cache.replace_purchases(&products, &files)?;
+        self.reload_purchases()?;
+        Arc::make_mut(&mut self.snapshot).reindex();
         let pending = self.snapshot.pending_lookups().into_iter();
         Ok(pending.filter(|lookup| lookup.purchased).map(|lookup| lookup.item_id).collect())
+    }
+
+    pub fn save_order(&mut self, order: u64, products: &[u64]) -> Result<(), StoreError> {
+        let products: Vec<i64> = products.iter().filter_map(|product| i64::try_from(*product).ok()).collect();
+        self.cache.save_order(i64::try_from(order).unwrap_or_default(), &products)
+    }
+
+    pub fn reload_purchases(&mut self) -> Result<(), StoreError> {
+        Arc::make_mut(&mut self.snapshot).purchases = Arc::new(load_purchases(&mut self.cache)?);
+        Ok(())
+    }
+
+    pub fn forget_purchases(&mut self) -> Result<(), StoreError> {
+        self.cache.forget_orders()?;
+        self.set_purchases(&[]).map(|_| ())
     }
 
     pub fn lookups_stopped_until(&mut self) -> Result<Option<SystemTime>, StoreError> {

@@ -254,6 +254,7 @@ impl LibraryStore {
         let Some(access) = self.lookups.access.clone() else {
             return;
         };
+        self.find_missing(cx);
         if self.is_halted() || self.lookups.manual && self.lookups.asked.is_empty() {
             return;
         }
@@ -279,6 +280,7 @@ impl LibraryStore {
                 None => {}
             }
             this.update(cx, |this, cx| {
+                this.find_missing(cx);
                 let lookups = &mut this.lookups;
                 lookups.progress.running = false;
                 lookups.progress.paused = false;

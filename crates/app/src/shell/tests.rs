@@ -5,7 +5,7 @@ use std::time::Duration;
 use gpui_kit::{AppContext, TestAppContext};
 use snowcase_booth::{FetchError, Fetched};
 use snowcase_testing::fixtures::{self, Fixture};
-use snowcase_testing::ui::{click, exists, open};
+use snowcase_testing::ui::{click, count, exists, open};
 
 use super::{Page, Shell};
 use crate::i18n;
@@ -268,7 +268,12 @@ impl Account for Buyer {
         if self.expired.load(Ordering::SeqCst) {
             return Err(FetchError::Status { code: 302, retry_after: None });
         }
-        let page = if url.ends_with("/library?page=1") { self.page.as_str() } else { "" };
+        let page = match url.trim_start_matches(snowcase_booth::ACCOUNTS) {
+            "library?page=1" => self.page.as_str(),
+            "orders?page=1" => r#"<a href="/orders/900">"#,
+            "orders/900" => r#"<a class="nav" href="https://shop.booth.pm/items/77">Hat</a>"#,
+            _ => "",
+        };
         Ok(Fetched { bytes: page.as_bytes().to_vec(), mime: "text/html".into() })
     }
 
@@ -287,7 +292,8 @@ fn reading_the_purchases_links_an_item_the_search_could_not_find(cx: &mut TestAp
         None => Err(FetchError::Status { code: 404, retry_after: None }),
     };
     let page = format!(
-        r#"<img class="l-library-item-thumbnail" /><a href="https://booth.pm/ja/items/{}"></a><div class="text-14">Hair_v1.2.unitypackage</div>"#,
+        r#"<img class="l-library-item-thumbnail" /><a href="https://booth.pm/ja/items/{}"></a><div class="text-14">Hair_v1.2.unitypackage</div>
+        <img class="l-library-item-thumbnail" /><a href="https://booth.pm/ja/items/77"></a><div class="font-bold">Hat</div><div class="text-14">Hat_v1.0.zip</div>"#,
         fixtures::BOOTH_ID
     );
     let buyer = Arc::new(Buyer { signed_in: AtomicBool::new(false), expired: AtomicBool::new(false), page });
@@ -312,9 +318,18 @@ fn reading_the_purchases_links_an_item_the_search_could_not_find(cx: &mut TestAp
 
     click(window, "sync-purchases", cx);
 
-    assert_eq!(note(cx), Some(SyncNote::Done { products: 1, matched: 1 }));
+    assert_eq!(note(cx), Some(SyncNote::Done { products: 2, matched: 1 }));
     assert_eq!(linked(cx), Some(fixtures::BOOTH_ID));
     assert!(exists(window, "sign-out-booth", cx));
+
+    click(window, "nav-tools", cx);
+    assert_eq!(count(window, "missing", cx), 1);
+    view.read_with(cx, |shell, cx| {
+        let store = shell.store.read(cx);
+        let hat = &store.missing_purchases()[0];
+        assert_eq!((hat.name.as_str(), hat.link.as_str()), ("Hat", "https://accounts.booth.pm/orders/900"));
+    });
+    click(window, "nav-settings", cx);
 
     buyer.expired.store(true, Ordering::SeqCst);
     click(window, "sync-purchases", cx);

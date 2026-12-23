@@ -12,6 +12,7 @@ use crate::library_view::LibraryView;
 use crate::utils::prefs;
 
 mod copies;
+mod missing;
 mod settings;
 mod tidy;
 mod tools;
@@ -105,7 +106,10 @@ impl Shell {
                     this.measure_library(cx);
                 }
                 if page == Page::Tools {
-                    this.store.update(cx, |store, cx| store.find_last_moves(cx));
+                    this.store.update(cx, |store, cx| {
+                        store.find_last_moves(cx);
+                        store.find_missing(cx);
+                    });
                 }
                 cx.notify();
             }))

@@ -188,6 +188,7 @@ impl Shell {
                 SyncNote::Done { products, matched } => tr!(cx, "purchases.done", products = products, matched = matched),
                 SyncNote::Expired => tr!(cx, "purchases.expired"),
                 SyncNote::Refused => tr!(cx, "purchases.refused"),
+                SyncNote::Unreadable(code) => tr!(cx, "purchases.failed", error = format!("HTTP {code}")),
                 SyncNote::Failed(error) => tr!(cx, "purchases.failed", error = error),
             });
             row("".into())

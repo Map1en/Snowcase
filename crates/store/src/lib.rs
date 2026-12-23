@@ -16,7 +16,7 @@ use diesel::sql_types::{BigInt, Text};
 use diesel::sqlite::{Sqlite, SqliteConnection};
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 
-pub use cache::{Cache, PackageKey, ScannedLicense, ScannedPackage, ScannedPicture, ScannedShortcut, StoredLookup, StoredPicture, StoredProject};
+pub use cache::{Cache, PackageKey, ScannedLicense, ScannedPackage, ScannedPicture, ScannedShortcut, StoredLookup, StoredPicture, StoredProduct, StoredProject};
 pub use model::*;
 use schema::*;
 

@@ -51,6 +51,22 @@ diesel::table! {
 }
 
 diesel::table! {
+    product (booth_id) {
+        booth_id -> BigInt,
+        name -> Text,
+        shop -> Text,
+        link -> Text,
+    }
+}
+
+diesel::table! {
+    purchase_order (order_id, booth_id) {
+        order_id -> BigInt,
+        booth_id -> BigInt,
+    }
+}
+
+diesel::table! {
     shortcut (fingerprint, member) {
         fingerprint -> Text,
         member -> Text,
@@ -128,6 +144,15 @@ pub struct StoredProject {
     pub stamp: i64,
     pub unity: Option<String>,
     pub guids: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Queryable, Insertable)]
+#[diesel(table_name = product)]
+pub struct StoredProduct {
+    pub booth_id: i64,
+    pub name: String,
+    pub shop: String,
+    pub link: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,6 +244,17 @@ impl Cache {
                  booth_id BIGINT NOT NULL,
                  file TEXT NOT NULL,
                  PRIMARY KEY (booth_id, file)
+             );
+             CREATE TABLE IF NOT EXISTS product (
+                 booth_id BIGINT PRIMARY KEY NOT NULL,
+                 name TEXT NOT NULL,
+                 shop TEXT NOT NULL,
+                 link TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS purchase_order (
+                 order_id BIGINT NOT NULL,
+                 booth_id BIGINT NOT NULL,
+                 PRIMARY KEY (order_id, booth_id)
              );
              CREATE TABLE IF NOT EXISTS picture (
                  fingerprint TEXT NOT NULL,
@@ -396,8 +432,12 @@ impl Cache {
             .collect())
     }
 
-    pub fn replace_purchases(&mut self, files: &[(i64, String)]) -> Result<()> {
+    pub fn replace_purchases(&mut self, products: &[StoredProduct], files: &[(i64, String)]) -> Result<()> {
         self.conn.transaction(|conn| {
+            diesel::delete(product::table).execute(conn)?;
+            for sold in products {
+                diesel::replace_into(product::table).values(sold).execute(conn)?;
+            }
             diesel::delete(purchase::table).execute(conn)?;
             for (booth_id, file) in files {
                 diesel::replace_into(purchase::table)
@@ -406,6 +446,28 @@ impl Cache {
             }
             Ok::<_, diesel::result::Error>(())
         })?;
+        Ok(())
+    }
+
+    pub fn load_products(&mut self) -> Result<Vec<StoredProduct>> {
+        Ok(product::table.order(product::booth_id).load(&mut self.conn)?)
+    }
+
+    pub fn save_order(&mut self, order: i64, products: &[i64]) -> Result<()> {
+        let rows: Vec<_> = products
+            .iter()
+            .map(|product| (purchase_order::order_id.eq(order), purchase_order::booth_id.eq(*product)))
+            .collect();
+        diesel::replace_into(purchase_order::table).values(rows).execute(&mut self.conn)?;
+        Ok(())
+    }
+
+    pub fn load_orders(&mut self) -> Result<Vec<(i64, i64)>> {
+        Ok(purchase_order::table.order((purchase_order::order_id, purchase_order::booth_id)).load(&mut self.conn)?)
+    }
+
+    pub fn forget_orders(&mut self) -> Result<()> {
+        diesel::delete(purchase_order::table).execute(&mut self.conn)?;
         Ok(())
     }
 
