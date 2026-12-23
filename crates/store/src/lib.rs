@@ -472,6 +472,11 @@ impl Store {
         })
     }
 
+    pub fn set_root_path(&mut self, id: RootId, path: &str) -> Result<()> {
+        diesel::update(root::table.find(id)).set(root::path.eq(path)).execute(&mut self.conn)?;
+        Ok(())
+    }
+
     pub fn add_file(&mut self, file: &FileImport) -> Result<BlobId> {
         self.conn.transaction(|conn| {
             let now = now_ms();
@@ -622,6 +627,11 @@ impl Store {
         Ok(())
     }
 
+    pub fn set_modified(&mut self, id: LocationId, modified_ms: i64) -> Result<()> {
+        diesel::update(blob_location::table.find(id)).set(blob_location::modified_ms.eq(modified_ms)).execute(&mut self.conn)?;
+        Ok(())
+    }
+
     pub fn set_fingerprint(&mut self, id: BlobId, fingerprint: &str) -> Result<()> {
         diesel::update(blob::table.find(id))
             .set(blob::fingerprint.eq(fingerprint))
@@ -632,6 +642,13 @@ impl Store {
     pub fn set_crc32(&mut self, id: BlobId, crc32: u32) -> Result<()> {
         diesel::update(blob::table.find(id))
             .set(blob::crc32.eq(i64::from(crc32)))
+            .execute(&mut self.conn)?;
+        Ok(())
+    }
+
+    pub fn mark_present(&mut self, id: LocationId) -> Result<()> {
+        diesel::update(blob_location::table.find(id))
+            .set((blob_location::state.eq(LocationState::Present), blob_location::last_seen.eq(now_ms())))
             .execute(&mut self.conn)?;
         Ok(())
     }
@@ -792,6 +809,52 @@ impl Store {
                 diesel::sql_query(step).bind::<BigInt, _>(root.0).execute(conn)?;
             }
             Ok(sweep_media(conn)?)
+        })
+    }
+
+    pub fn move_files(&mut self, from: ItemId, into: ItemId, blobs: &[BlobId]) -> Result<()> {
+        const STEPS: [&str; 4] = [
+            "INSERT INTO item_file
+                 (item_id, blob_id, file_name, display_name, added_at, extracted_from_blob_id, extracted_from_path)
+             SELECT ?1, blob_id, file_name, display_name, added_at, extracted_from_blob_id, extracted_from_path
+             FROM item_file WHERE item_id = ?2 AND blob_id = ?3",
+            "UPDATE facet SET item_id = ?1 WHERE item_id = ?2 AND blob_id = ?3",
+            "UPDATE node_tag SET item_id = ?1 WHERE item_id = ?2 AND blob_id = ?3",
+            "DELETE FROM item_file WHERE item_id = ?2 AND blob_id = ?3 AND ?1 <> ?2",
+        ];
+        self.conn.transaction(|conn| {
+            for blob in blobs {
+                for step in STEPS {
+                    diesel::sql_query(step)
+                        .bind::<BigInt, _>(into.0)
+                        .bind::<BigInt, _>(from.0)
+                        .bind::<BigInt, _>(blob.0)
+                        .execute(conn)?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    pub fn absorb_file(&mut self, item: ItemId, old: BlobId, new: BlobId) -> Result<()> {
+        const STEPS: [&str; 6] = [
+            "UPDATE OR IGNORE facet SET blob_id = ?3 WHERE item_id = ?1 AND blob_id = ?2",
+            "UPDATE OR IGNORE node_tag SET blob_id = ?3 WHERE item_id = ?1 AND blob_id = ?2",
+            "DELETE FROM item_file WHERE item_id = ?1 AND blob_id = ?2 AND ?2 <> ?3",
+            "UPDATE item_file SET extracted_from_blob_id = ?3 WHERE item_id = ?1 AND extracted_from_blob_id = ?2",
+            "DELETE FROM blob_location WHERE blob_id = ?2 AND root_id IS NULL AND ?1 = ?1 AND ?2 <> ?3",
+            "DELETE FROM blob WHERE id = ?2 AND ?1 = ?1 AND ?2 <> ?3
+                 AND id NOT IN (SELECT blob_id FROM item_file) AND id NOT IN (SELECT blob_id FROM blob_location)",
+        ];
+        self.conn.transaction(|conn| {
+            for step in STEPS {
+                diesel::sql_query(step)
+                    .bind::<BigInt, _>(item.0)
+                    .bind::<BigInt, _>(old.0)
+                    .bind::<BigInt, _>(new.0)
+                    .execute(conn)?;
+            }
+            Ok(())
         })
     }
 

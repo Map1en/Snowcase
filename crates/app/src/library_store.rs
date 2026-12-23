@@ -8,7 +8,7 @@ use gpui_kit::*;
 use snowcase_core::{RootId, StoreError};
 use snowcase_core::ingest::names::CodePage;
 use snowcase_core::ingest::scan::{read_root, readable};
-use snowcase_core::library::{Library, Outcome, finish_export, ScanReport, Work, run};
+use snowcase_core::library::{Library, Outcome, check_loose, finish_export, ScanReport, Work, run};
 use snowcase_core::snapshot::Snapshot;
 
 mod lookup;
@@ -60,6 +60,7 @@ struct Scanning {
     last: Option<Instant>,
     unsupported: Vec<String>,
     offline: Vec<(RootId, PathBuf)>,
+    queued: Option<Option<PathBuf>>,
 }
 
 pub struct LibraryChanged;
@@ -166,10 +167,13 @@ impl LibraryStore {
     pub fn scan(&mut self, new_root: Option<PathBuf>, cx: &mut Context<Self>) {
         let has_roots = self.snapshot().is_some_and(|library| !library.roots().is_empty());
         if self.scanning.running {
+            let waiting = self.scanning.queued.take().flatten();
+            self.scanning.queued = Some(new_root.or(waiting));
             return;
         }
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |now| i64::try_from(now.as_millis()).unwrap_or(i64::MAX));
         self.change(cx, move |library| library.back_up_if_due(now)).detach();
+        self.check_loose(cx);
         if new_root.is_none() && !has_roots {
             return;
         }
@@ -231,11 +235,34 @@ impl LibraryStore {
                 if let Some(unsupported) = unsupported {
                     this.scanning.unsupported = unsupported;
                 }
+                cx.notify();
+                if let Some(queued) = this.scanning.queued.take() {
+                    this.scan(queued, cx);
+                    return;
+                }
                 this.start_background(cx);
                 this.start_lookup(cx);
-                cx.notify();
             })
             .ok();
+        })
+        .detach();
+    }
+
+    fn check_loose(&mut self, cx: &mut Context<Self>) {
+        let loose = self.snapshot().map(Snapshot::loose_files).unwrap_or_default();
+        if loose.is_empty() {
+            return;
+        }
+        let epoch = self.epoch;
+        let checked = cx.background_spawn(async move { check_loose(loose) });
+        cx.spawn(async move |this, cx| {
+            let checked = checked.await;
+            if !checked.is_empty() {
+                this.update(cx, |this, cx| {
+                    this.change_unless_restored(epoch, move |library| library.mark_loose(&checked), cx).detach();
+                })
+                .ok();
+            }
         })
         .detach();
     }

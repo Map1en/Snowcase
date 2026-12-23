@@ -126,6 +126,12 @@ impl LibraryView {
             )
     }
 
+    pub(crate) fn scroll_to_row(&self, ix: usize) {
+        let usable = f32::from(self.grid_width) - GRID_PADDING * 2. + GRID_GAP;
+        let columns = ((usable / (CARD_WIDTH + GRID_GAP)).floor() as usize).max(1);
+        self.grid_scroll.scroll_to_item(if self.list_view { ix } else { ix / columns }, ScrollStrategy::Center);
+    }
+
     pub(crate) fn show_rows(&mut self, range: std::ops::Range<usize>, cx: &mut Context<Self>) {
         let range = range.start.min(self.rows.len())..range.end.min(self.rows.len());
         if self.visible != range {

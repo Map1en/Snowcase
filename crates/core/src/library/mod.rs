@@ -3,7 +3,7 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use snowcase_store::{Cache, ItemId, PackageKey, Store, StoreError};
+use snowcase_store::{Cache, ItemId, PackageKey, RootId, Store, StoreError};
 
 use crate::ingest::scan::ArchiveCache;
 use crate::ingest::vn3::PARSER_VERSION;
@@ -14,11 +14,13 @@ mod edit;
 mod jobs;
 mod lookup;
 mod pictures;
+mod places;
 mod scanning;
 
 pub use backup::{Export, finish_export};
 pub use edit::{Picture, StorePage};
 pub use jobs::{Done, Outcome, Task, Work, run};
+pub use places::{FoundAgain, LooseFile, below, check_loose, comparable, find_moved, share_found};
 pub use pictures::{NewPicture, folder_size, prepare_picture};
 pub use scanning::ScanReport;
 
@@ -35,6 +37,7 @@ pub struct Library {
     snapshot: Arc<Snapshot>,
     archives: ArchiveCache,
     repaint: HashSet<PackageKey>,
+    moved_roots: HashSet<RootId>,
 }
 
 impl Library {
@@ -113,6 +116,7 @@ impl Library {
             }),
             archives: ArchiveCache::default(),
             repaint: HashSet::new(),
+            moved_roots: HashSet::new(),
         })
     }
 

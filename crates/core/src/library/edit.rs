@@ -3,12 +3,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use snowcase_booth::BoothItem;
-use snowcase_store::{BlobKind, ConditionId, ConditionKind, FacetKey, FacetNode, FacetOrigin, FacetValue, FileImport, FolderId, ImageOrigin, ItemChanges, ItemId, LinkedBy, Media, RootId, Store, StoreError, StoreKind, TagId};
+use snowcase_store::{BlobId, BlobKind, ConditionId, ConditionKind, FacetKey, FacetNode, FacetOrigin, FacetValue, FileImport, FolderId, ImageOrigin, ItemChanges, ItemId, LinkedBy, Media, RootId, Store, StoreError, StoreKind, TagId};
 
 use super::Library;
 use crate::ingest::files::FileInfo;
-use crate::ingest::names::tag_key;
-use crate::snapshot::{Condition, Rule, media_path};
+use crate::ingest::names::{tag_key, version_of};
+use crate::snapshot::{Condition, Rule, item_node, media_path, shown_name};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StorePage {
@@ -253,6 +253,38 @@ impl Library {
         }
         let unused = self.store.merge_items(into, from)?;
         self.pictures_changed(&[into, from], &unused)
+    }
+
+    pub fn merge_all(&mut self, into: ItemId, others: &[ItemId]) -> Result<(), StoreError> {
+        others.iter().try_for_each(|other| self.merge_items(into, *other))
+    }
+
+    pub fn split_file(&mut self, id: ItemId, blob: BlobId) -> Result<Option<ItemId>, StoreError> {
+        let files = self.item_files(id);
+        let Some(file) = files.iter().find(|file| file.blob_id == blob) else {
+            return Ok(None);
+        };
+        let moved: Vec<BlobId> = std::iter::once(blob)
+            .chain(files.iter().filter(|copy| copy.extracted_from_blob_id == Some(blob)).map(|copy| copy.blob_id))
+            .collect();
+        if moved.len() == files.len() {
+            return Ok(None);
+        }
+        let name = shown_name(file).to_owned();
+        let version = version_of(&name);
+        let split = self.store.transaction(|store| {
+            let split = store.create_item(&crate::ingest::names::title_of(&name))?;
+            store.move_files(id, split, &moved)?;
+            store.set_extracted_from(split, blob, None)?;
+            if let Some(value) = version {
+                let version = FacetValue { value, target_item_id: None };
+                store.replace_facets(&item_node(split), FacetKey::Version, FacetOrigin::Auto, &[version])?;
+            }
+            Ok(split)
+        })?;
+        self.refresh_items(&[id, split])?;
+        self.recognize_shops(&[id, split])?;
+        Ok(Some(split))
     }
 
     pub fn set_auto_facets(

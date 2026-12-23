@@ -116,3 +116,16 @@ fn a_library_that_does_not_open_can_still_be_restored(cx: &mut TestAppContext) {
     click(window, "nav-library", cx);
     assert!(exists(window, ("asset", 0usize), cx));
 }
+
+#[gpui_kit::test]
+fn tools_list_what_extracted_copies_take_up_and_open_the_item(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::on_disk();
+    let (window, view) = open(cx, |window, cx| cx.new(|cx| Shell::new(Ok(library), None, window, cx)));
+
+    click(window, "nav-tools", cx);
+    assert!(exists(window, ("copy-item", 0usize), cx) && !exists(window, ("copy-item", 1usize), cx));
+    click(window, ("copy-item", 0usize), cx);
+
+    assert!(exists(window, "detail", cx));
+    view.read_with(cx, |shell, _| assert_eq!(shell.page, Page::Library));
+}

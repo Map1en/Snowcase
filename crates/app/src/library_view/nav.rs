@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Scope, Snapshot};
 use snowcase_core::RootId;
+use snowcase_core::library::share_found;
 use snowcase_core::ingest::scan::join;
 
 use crate::i18n::{self, tr};
@@ -135,6 +136,13 @@ impl LibraryView {
                                         .text_color(theme.warning)
                                         .child(tr!(cx, "root.offline")),
                                 )
+                                .child(h_flex().px_1().child(
+                                    Button::new(("move-root", root_id.0 as usize))
+                                        .outline()
+                                        .xsmall()
+                                        .label(tr!(cx, "root.move"))
+                                        .on_click(cx.listener(move |this, _, window, cx| this.pick_new_place(root_id, window, cx))),
+                                ))
                             }),
                     )
                     .child(
@@ -292,6 +300,58 @@ impl LibraryView {
         }))
     }
 
+    fn pick_new_place(&mut self, root: RootId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sample) = self.store.read(cx).snapshot().map(|library| library.sample_of_root(root)) else {
+            return;
+        };
+        let epoch = self.store.read(cx).epoch();
+        let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let Some(dir) = paths.into_iter().next() else {
+                return;
+            };
+            let (dir, share) = cx
+                .background_spawn(async move {
+                    let share = share_found(&dir, &sample);
+                    (dir, share)
+                })
+                .await;
+            if share < 0.5 {
+                let asked = this.update_in(cx, |_, window, cx| {
+                    let message = tr!(cx, "root.move_confirm", path = dir.display());
+                    let detail = tr!(cx, "root.move_detail", share = (share * 100.).round());
+                    let (go, cancel) = (tr!(cx, "root.move_anyway"), tr!(cx, "action.cancel"));
+                    window.prompt(PromptLevel::Warning, &message, Some(&detail), &[go.as_ref(), cancel.as_ref()], cx)
+                });
+                let Ok(asked) = asked else {
+                    return;
+                };
+                if asked.await != Ok(0) {
+                    return;
+                }
+            }
+            let moved = this.update(cx, |this, cx| {
+                this.store.update(cx, |store, cx| store.change_unless_restored(epoch, move |library| library.move_root(root, &dir), cx))
+            });
+            let Ok(moved) = moved else {
+                return;
+            };
+            let moved = moved.await;
+            this.update(cx, |this, cx| {
+                this.notice = (moved == Some(false)).then_some("root.overlaps");
+                if moved == Some(true) {
+                    this.scan(None, cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub(crate) fn pick_root(&mut self, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
@@ -303,8 +363,15 @@ impl LibraryView {
             if let Ok(Ok(Some(paths))) = picked.await {
                 this.update(cx, |this, cx| {
                     for path in paths {
-                        this.scan(Some(path), cx);
+                        let library = this.store.read(cx).snapshot();
+                        let known = library.is_some_and(|library| library.roots().iter().any(|(root, _)| comparable(&root.path) == comparable(&path.to_string_lossy())));
+                        let overlaps = !known && library.is_some_and(|library| library.overlaps_root(&path, None));
+                        this.notice = overlaps.then_some("root.overlaps");
+                        if !overlaps {
+                            this.scan(Some(path), cx);
+                        }
                     }
+                    cx.notify();
                 })
                 .ok();
             }

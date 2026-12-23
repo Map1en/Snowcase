@@ -183,6 +183,31 @@ pub fn plan(
         }
     }
 
+    for (unit, u) in units.iter().enumerate() {
+        let mut matched: Overlap = HashMap::new();
+        for &ix in u.files.iter().filter(|ix| members(**ix).is_empty() && !extracted.contains_key(ix)) {
+            let size = files[ix].size;
+            let names = [file_name(&files[ix].rel_path).to_lowercase(), shown(ix).to_lowercase()];
+            let hits = names.iter().filter_map(|name| by_member.get(&(name.clone(), size))).next();
+            for &(archive, member) in hits.into_iter().flatten().filter(|(archive, _)| unit_of[archive] == unit) {
+                let entry = matched.entry(archive).or_default();
+                entry.0 += size;
+                entry.1.push((ix, member));
+            }
+        }
+        let mut matched: Vec<_> = matched.into_iter().collect();
+        matched.sort_by_key(|(archive, (bytes, _))| (std::cmp::Reverse(*bytes), *archive));
+        for (archive, (bytes, pairs)) in matched {
+            let whole: u64 = members(archive).iter().map(|member| member.size).sum();
+            if bytes * 2 < whole {
+                continue;
+            }
+            for (ix, member) in pairs {
+                extracted.entry(ix).or_insert_with(|| (files[archive].rel_path.clone(), member.to_owned()));
+            }
+        }
+    }
+
     let names: Vec<String> = units
         .iter()
         .map(|u| match u.is_dir {

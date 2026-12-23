@@ -8,6 +8,7 @@ use snowcase_store::{
 };
 
 use super::Library;
+use crate::ingest::group::PlannedFile;
 use crate::ingest::names::{CodePage, version_of};
 use crate::ingest::scan::{self, ArchiveCache, FoundFile, KnownFile, RootScan, WalkError};
 
@@ -109,6 +110,7 @@ impl Library {
             *locations_of.entry(location.blob_id).or_default() += 1;
         }
 
+        let moved_here = existing_root.is_some_and(|root| self.moved_roots.remove(&root));
         let mut touched: HashSet<ItemId> = HashSet::new();
         let report = self.store.transaction(|store| {
             let root_id = store.add_root(&root_text)?;
@@ -118,7 +120,8 @@ impl Library {
                 errors: walk.errors.clone(),
                 ..ScanReport::default()
             };
-            let known_files: Vec<KnownFile> = known
+            let by_path: HashMap<&str, &Known> = known.iter().map(|k| (k.rel_path.as_str(), k)).collect();
+            let mut known_files: Vec<KnownFile> = known
                 .iter()
                 .map(|k| KnownFile {
                     rel_path: k.rel_path.clone(),
@@ -126,9 +129,17 @@ impl Library {
                     modified_ms: k.modified_ms,
                 })
                 .collect();
-            let changes = scan::diff(&known_files, &walk.files);
-            let by_path: HashMap<&str, &Known> = known.iter().map(|k| (k.rel_path.as_str(), k)).collect();
             let found: HashMap<&str, &FoundFile> = walk.files.iter().map(|f| (f.rel_path.as_str(), f)).collect();
+            if moved_here {
+                for file in &mut known_files {
+                    let same = found.get(file.rel_path.as_str()).filter(|now| now.size == file.size);
+                    if let Some(now) = same.filter(|now| now.modified_ms != file.modified_ms) {
+                        store.set_modified(by_path[file.rel_path.as_str()].id, now.modified_ms)?;
+                        file.modified_ms = now.modified_ms;
+                    }
+                }
+            }
+            let changes = scan::diff(&known_files, &walk.files);
             let mut path_blob: HashMap<String, BlobId> = HashMap::new();
 
             let mut arrivals: BTreeMap<(u64, i64), Vec<&FoundFile>> = BTreeMap::new();
@@ -151,7 +162,7 @@ impl Library {
             for file in &walk.files {
                 if let Some(k) = by_path.get(file.rel_path.as_str()) {
                     path_blob.insert(file.rel_path.clone(), k.blob_id);
-                    if !k.present && k.size == file.size && k.modified_ms == file.modified_ms {
+                    if !k.present && k.size == file.size && (moved_here || k.modified_ms == file.modified_ms) {
                         store.move_location(k.id, &file.rel_path, file.modified_ms)?;
                         touch(&owners, k.blob_id, &mut touched);
                     }
@@ -179,9 +190,19 @@ impl Library {
                         }
                     }
                 }
-                let item = match votes.iter().max_by_key(|(item, count)| (**count, std::cmp::Reverse(**item))) {
-                    Some((item, _)) => *item,
-                    None => {
+                let voted = votes.iter().max_by_key(|(item, count)| (**count, std::cmp::Reverse(**item))).map(|(item, _)| *item);
+                let owner = |blob: BlobId| owners.get(&blob).and_then(|owned| owned.iter().map(|(item, _)| *item).min());
+                let own_item = |file: &PlannedFile, added: &HashMap<BlobId, ItemId>, paths: &HashMap<String, BlobId>| {
+                    let replaced = by_path.get(file.rel_path.as_str()).and_then(|k| owner(k.blob_id));
+                    replaced.or_else(|| {
+                        let archive = *paths.get(&file.extracted_from.as_ref()?.0)?;
+                        added.get(&archive).copied().or_else(|| owner(archive))
+                    })
+                };
+                let homeless = new_files.iter().any(|file| own_item(file, &added_to, &path_blob).is_none());
+                let item = match voted.or_else(|| new_files.iter().find_map(|file| own_item(file, &added_to, &path_blob))) {
+                    Some(item) if voted.is_some() || !homeless => item,
+                    _ => {
                         report.new_items += 1;
                         let item = store.create_item(&group.title)?;
                         if let Some(version) = &group.version {
@@ -198,8 +219,9 @@ impl Library {
                         item
                     }
                 };
-                touched.insert(item);
                 for planned in new_files {
+                    let item = own_item(planned, &added_to, &path_blob).unwrap_or(item);
+                    touched.insert(item);
                     let file = found[planned.rel_path.as_str()];
                     let file_name = planned.rel_path.rsplit('/').next().unwrap_or(&planned.rel_path).to_owned();
                     let blob_id = store.add_file(&FileImport {
@@ -234,6 +256,27 @@ impl Library {
                     }
                     if let Some((archive, member)) = &planned.extracted_from {
                         pending.push((item, blob_id, archive.clone(), member.clone()));
+                    }
+                }
+            }
+            for file in plan.groups.iter().flat_map(|group| &group.files).filter(|file| !to_add.contains(file.rel_path.as_str())) {
+                let Some((archive, member)) = &file.extracted_from else {
+                    continue;
+                };
+                let (Some(&blob_id), Some(&archive_blob)) = (path_blob.get(&file.rel_path), path_blob.get(archive)) else {
+                    continue;
+                };
+                let entries = self.archives.get(&root.join(archive).to_string_lossy());
+                let listed = entries.and_then(|entries| entries.iter().find(|entry| entry.path == *member)).map(|entry| i64::from(entry.crc32));
+                let checked = catalog.blobs.iter().find(|blob| blob.id == blob_id).and_then(|blob| blob.crc32);
+                if checked.is_some_and(|crc| Some(crc) != listed) {
+                    continue;
+                }
+                let in_archive = |item: ItemId| added_to.get(&archive_blob) == Some(&item) || owners.get(&archive_blob).is_some_and(|owned| owned.iter().any(|(owner, _)| *owner == item));
+                for (item, from) in owners.get(&blob_id).into_iter().flatten() {
+                    if from.is_none() && in_archive(*item) {
+                        store.set_extracted_from(*item, blob_id, Some((archive_blob, member)))?;
+                        touched.insert(*item);
                     }
                 }
             }
@@ -291,6 +334,7 @@ impl Library {
         Arc::make_mut(&mut self.snapshot).catalog.roots = roots;
         let touched: Vec<ItemId> = touched.into_iter().collect();
         self.refresh_items(&touched)?;
+        self.adopt_loose()?;
         Ok(report)
     }
 }

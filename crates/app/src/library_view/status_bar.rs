@@ -22,7 +22,21 @@ impl LibraryView {
             notes.push(tr!(cx, "status.adding"));
         } else if self.last_failures > 0 {
             notes.push(tr!(cx, "status.failures", count = self.last_failures));
+        } else if self.outside > 0 {
+            notes.push(tr!(cx, "status.outside", count = self.outside));
         }
+        if let Some(notice) = self.notice {
+            notes.push(tr!(cx, notice));
+        }
+        let unread = (!progress.failures.is_empty()).then(|| {
+            let listed: Vec<String> =
+                progress.failures.iter().take(UNSUPPORTED_LISTED).map(|(path, error)| format!("{path}: {error}")).collect();
+            Button::new("unread-files")
+                .ghost()
+                .xsmall()
+                .label(tr!(cx, "status.unread", count = progress.failures.len()))
+                .tooltip(listed.join("\n"))
+        });
         let unsupported = (!store.unsupported().is_empty()).then(|| {
             let listed: Vec<&str> = store.unsupported().iter().take(UNSUPPORTED_LISTED).map(String::as_str).collect();
             Button::new("unsupported")
@@ -45,6 +59,12 @@ impl LibraryView {
                     });
                     if let Some(speed) = speed {
                         label.push_str(&format!(" · {}/s", size(speed)));
+                        let minutes = progress.bytes_total.saturating_sub(progress.bytes_done) / speed.max(1) / 60 + 1;
+                        label.push_str(" · ");
+                        label.push_str(&match minutes {
+                            0..=90 => tr!(cx, "status.minutes_left", count = minutes),
+                            _ => tr!(cx, "status.hours_left", count = (minutes + 30) / 60),
+                        });
                     }
                     label
                 }
@@ -167,6 +187,7 @@ impl LibraryView {
             .children(finished)
             .children(notes.into_iter().map(|note| div().child(note)))
             .children(unsupported)
+            .children(unread)
             .child(div().flex_1())
             .children(store.error().map(|error| {
                 div()

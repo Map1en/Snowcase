@@ -1353,3 +1353,75 @@ fn a_listing_that_needs_signing_in_is_asked_for_once_even_when_two_versions_shar
     assert!(exists(window, "lookup-summary", cx), "two versions sharing one listing are no refusal");
     read(&view, cx, |_, library| assert_eq!(library.lookup_summary().needs_login, 2));
 }
+
+#[gpui_kit::test]
+fn an_offline_source_folder_gets_a_new_place_and_a_doubtful_one_is_asked_about(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, assets) = fixtures::scanned(2);
+    let away = assets.path().with_extension("moved");
+    std::fs::rename(assets.path(), &away).unwrap();
+    let empty = tempfile::tempdir().unwrap();
+    let (window, view) = open_library(library, cx);
+
+    click(window, ("move-root", 1usize), cx);
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.directories);
+        Some(vec![empty.path().to_path_buf()])
+    });
+    cx.run_until_parked();
+    cx.simulate_prompt_answer("Cancel");
+    assert!(exists(window, ("root-offline", 1usize), cx));
+    click(window, ("move-root", 1usize), cx);
+    cx.simulate_path_prompt_response(|_| Some(vec![away.clone()]));
+
+    assert!(!exists(window, ("root-offline", 1usize), cx));
+    assert_eq!(count(window, "asset", cx), 2);
+    read(&view, cx, |view, library| {
+        assert!(library.files(view.rows[0])[0].locations[0].state == snowcase_core::LocationState::Present);
+    });
+    std::fs::remove_dir_all(&away).unwrap();
+}
+
+#[gpui_kit::test]
+fn a_dropped_file_that_moves_later_is_found_again_and_drops_from_a_source_folder_only_scan(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, assets) = fixtures::scanned(1);
+    let loose = tempfile::tempdir().unwrap();
+    let file = loose.path().join("Lamp.unitypackage");
+    std::fs::write(&file, fixtures::unitypackage(&["Assets/Shop/Lamp/Lamp.prefab"])).unwrap();
+    let (window, view) = open_library(library, cx);
+
+    let inside = assets.path().join("New.unitypackage");
+    std::fs::write(&inside, fixtures::unitypackage(&["Assets/Shop/New/New.prefab"])).unwrap();
+    drop_paths(window, vec![inside], cx);
+    assert_eq!(count(window, "asset", cx), 2);
+    read(&view, cx, |view, library| assert_eq!((view.outside, library.loose_files().len()), (0, 0)));
+    drop_paths(window, vec![file.clone()], cx);
+    assert_eq!(count(window, "asset", cx), 3);
+    view.read_with(cx, |view, _| assert_eq!(view.outside, 1));
+
+    std::fs::rename(&file, loose.path().join("Lamp (1).unitypackage")).unwrap();
+    click(window, "rescan", cx);
+    click(window, ("asset", 0usize), cx);
+    click(window, ("find-file", 0usize), cx);
+    cx.simulate_path_prompt_response(|_| Some(vec![loose.path().to_path_buf()]));
+    assert!(!exists(window, ("find-file", 0usize), cx));
+    view.read_with(cx, |view, _| assert_eq!(view.notice, None));
+}
+
+#[gpui_kit::test]
+fn ticked_items_merge_into_the_largest_one_and_a_file_splits_off_again(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::scanned(3);
+    let (window, view) = open_library(library, cx);
+    for ix in [0usize, 1] {
+        click(window, ("choose", ix), cx);
+    }
+    click(window, "batch-merge", cx);
+    cx.simulate_prompt_answer("Merge");
+    assert_eq!(count(window, "asset", cx), 2);
+    assert!(!exists(window, "batch", cx));
+
+    assert!(exists(window, ("split-file", 1usize), cx));
+    click(window, ("split-file", 0usize), cx);
+    assert_eq!(count(window, "asset", cx), 3);
+    assert!(!exists(window, ("split-file", 0usize), cx), "one file is left");
+    read(&view, cx, |view, library| assert_eq!(library.files(view.selected.unwrap()).len(), 1));
+}

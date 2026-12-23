@@ -429,6 +429,10 @@ impl Library {
         if packages.is_empty() {
             return Ok(());
         }
+        self.recognize_shops(&touched)
+    }
+
+    pub(super) fn recognize_shops(&mut self, touched: &[ItemId]) -> Result<(), StoreError> {
         let shops: Vec<(ItemId, Vec<FacetValue>)> = touched
             .iter()
             .map(|id| {
@@ -445,7 +449,7 @@ impl Library {
             }
             Ok(())
         })?;
-        self.refresh_items(&touched)
+        self.refresh_items(touched)
     }
 }
 

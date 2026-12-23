@@ -9,6 +9,7 @@ use crate::library_store::{BoothAccess, LibraryStore};
 use crate::library_view::LibraryView;
 
 mod settings;
+mod tools;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -108,7 +109,7 @@ impl Render for Shell {
 
         let page = match self.page {
             Page::Library => self.library_view.clone().into_any_element(),
-            Page::Tools => placeholder("tools", tr!(cx, "nav.tools"), theme),
+            Page::Tools => self.render_tools(cx),
             Page::Settings => self.render_settings(cx),
         };
 
@@ -119,25 +120,6 @@ impl Render for Shell {
             .child(rail)
             .child(div().flex_1().min_w_0().h_full().child(page))
     }
-}
-
-fn placeholder(id: &'static str, title: SharedString, theme: &Theme) -> AnyElement {
-    v_flex()
-        .id(id)
-        .test_support()
-        .size_full()
-        .gap_4()
-        .p_6()
-        .child(div().text_lg().font_semibold().child(title))
-        .child(
-            div()
-                .flex_1()
-                .rounded_lg()
-                .border_1()
-                .border_dashed()
-                .border_color(theme.border),
-        )
-        .into_any_element()
 }
 
 #[cfg(test)]

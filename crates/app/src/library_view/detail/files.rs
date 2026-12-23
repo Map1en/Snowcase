@@ -6,6 +6,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Hit, PackageSummary, Snapshot, shown_name};
+use snowcase_core::library::find_moved;
 use snowcase_core::{BlobId, ItemId};
 
 use crate::i18n::tr;
@@ -45,10 +46,14 @@ impl LibraryView {
         let mut tree_rows = (0usize, 0usize);
         let mut list = section(tr!(cx, "item.files"));
         let mut package_rows = 0usize;
-        for (ix, file) in library.files(id).into_iter().enumerate() {
+        let files = library.files(id);
+        let several = files.iter().filter(|file| file.file.extracted_from_blob_id.is_none()).count() > 1;
+        for (ix, file) in files.into_iter().enumerate() {
+            let (blob, own) = (file.blob.id, file.file.extracted_from_blob_id.is_none());
             let name = shown_name(file.file).to_owned();
             let place = self.place_of(&file.locations, library, cx);
             let missing = place.is_none();
+            let unreadable = name.to_lowercase().ends_with(".rar");
             let offline = place.as_ref().is_some_and(|place| place.offline);
             let present = place.filter(|place| !place.offline).map(|place| place.path);
             let tags: Vec<String> = library
@@ -87,6 +92,16 @@ impl LibraryView {
                         this.child(badge(tr!(cx, "file.extracted"), theme))
                     })
                     .when(missing, |this| this.child(badge(tr!(cx, "file.missing"), theme)))
+                    .when(missing && file.locations.iter().any(|location| location.root_id.is_none()), |this| {
+                        this.child(
+                            Button::new(("find-file", ix))
+                                .outline()
+                                .xsmall()
+                                .label(tr!(cx, "file.find"))
+                                .on_click(cx.listener(|this, _, _, cx| this.find_lost_files(cx))),
+                        )
+                    })
+                    .when(unreadable, |this| this.child(badge(tr!(cx, "disk.unsupported"), theme)))
                     .when(offline, |this| this.child(badge(tr!(cx, "root.offline"), theme)))
                     .children(tags.into_iter().map(|tag| badge(tag, theme)))
                     .child(
@@ -95,6 +110,18 @@ impl LibraryView {
                             .text_color(theme.muted_foreground)
                             .child(format_size(file.blob.size)),
                     )
+                    .when(several && own, |this| {
+                        this.child(
+                            Button::new(("split-file", ix))
+                                .ghost()
+                                .xsmall()
+                                .label(tr!(cx, "file.split"))
+                                .tooltip(tr!(cx, "file.split_tip"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.change(cx, move |library| library.split_file(id, blob));
+                                })),
+                        )
+                    })
                     .children(present.map(|path| {
                         Button::new(("reveal", ix))
                             .ghost()
@@ -143,7 +170,7 @@ impl LibraryView {
         }
         let hints = library.hints(id);
         if hints.extracted > 0 {
-            list = list.child(hint(tr!(cx, "hint.extracted", count = hints.extracted), theme));
+            list = list.child(hint(tr!(cx, "hint.extracted", count = hints.extracted, size = format_size(hints.extracted_size)), theme));
         }
         if hints.duplicates > 0 {
             list = list.child(hint(tr!(cx, "hint.duplicates", count = hints.duplicates), theme));
@@ -177,6 +204,37 @@ impl LibraryView {
             );
         }
         list
+    }
+
+    fn find_lost_files(&mut self, cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
+        let lost: Vec<_> =
+            store.snapshot().map(|library| library.loose_files()).into_iter().flatten().filter(|file| !file.present).collect();
+        let epoch = store.epoch();
+        let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
+        self.notice = None;
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let found =
+                cx.background_spawn(async move { paths.iter().flat_map(|dir| find_moved(dir, &lost)).collect::<Vec<_>>() }).await;
+            let moved = this.update(cx, |this, cx| {
+                let write = move |library: &mut Library| library.relocate(&found);
+                this.store.update(cx, |store, cx| store.change_unless_restored(epoch, write, cx))
+            });
+            let Ok(moved) = moved else {
+                return;
+            };
+            if moved.await == Some(0) {
+                this.update(cx, |this, cx| {
+                    this.notice = Some("status.not_found_again");
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
     }
 
     pub(crate) fn toggle_node(&mut self, node: TreeNode, cx: &mut Context<Self>) {
@@ -247,6 +305,7 @@ pub(crate) fn package_label(member: Option<&str>, summary: &PackageSummary, cx: 
         .into_iter()
         .collect();
     match (&summary.error, &summary.root) {
+        (Some(error), _) if error.to_lowercase().contains("password") => parts.push(tr!(cx, "package.locked").to_string()),
         (Some(_), _) => parts.push(tr!(cx, "package.failed").to_string()),
         (None, root) => {
             parts.push(tr!(cx, "package.files", count = summary.files).to_string());

@@ -689,6 +689,132 @@ status.lookup_maybe:
   zh-TW: "%{count} 個等你確認"
   ja: "確認待ち %{count} 件"
   ko: "확인 대기 %{count}개"
+hint.extracted:
+  en: "Also extracted (%{count} files, %{size})"
+  zh-CN: "另外解压了一份（%{count} 个文件，%{size}）"
+  zh-TW: "另外解壓了一份（%{count} 個檔案，%{size}）"
+  ja: "展開したコピーもあります（%{count} ファイル、%{size}）"
+  ko: "압축을 푼 사본도 있음 (파일 %{count}개, %{size})"
+package.locked:
+  en: Protected by a password
+  zh-CN: 有密码，读不了
+  zh-TW: 有密碼，讀不了
+  ja: パスワード付きで読めません
+  ko: 암호가 걸려 있어 읽을 수 없습니다
+file.find:
+  en: Find…
+  zh-CN: 找回…
+  zh-TW: 找回…
+  ja: 探す…
+  ko: 찾기…
+root.move:
+  en: New place…
+  zh-CN: 换位置…
+  zh-TW: 換位置…
+  ja: 場所を変更…
+  ko: 위치 변경…
+root.move_confirm:
+  en: "Use %{path} instead?"
+  zh-CN: "改用 %{path} 吗？"
+  zh-TW: "改用 %{path} 嗎？"
+  ja: "%{path} に変更しますか？"
+  ko: "%{path}(으)로 바꿀까요?"
+root.move_detail:
+  en: "Only %{share}% of the known files are there. The rest would be shown as missing."
+  zh-CN: "这里只找到原来 %{share}% 的文件，其余会显示为缺失。"
+  zh-TW: "這裡只找到原來 %{share}% 的檔案，其餘會顯示為缺失。"
+  ja: "元のファイルの %{share}% しか見つかりません。残りは見つからない扱いになります。"
+  ko: "원래 파일의 %{share}%만 있습니다. 나머지는 없음으로 표시됩니다."
+root.move_anyway:
+  en: Use it anyway
+  zh-CN: 仍然改用
+  zh-TW: 仍然改用
+  ja: それでも変更
+  ko: 그래도 변경
+status.outside:
+  en: "%{count} files are outside the source folders and are lost if they move"
+  zh-CN: "%{count} 个文件不在来源目录里，移动后会找不到"
+  zh-TW: "%{count} 個檔案不在來源目錄裡，移動後會找不到"
+  ja: "%{count} 個はソースフォルダーの外にあり、移動すると見つからなくなります"
+  ko: "%{count}개는 소스 폴더 밖에 있어 옮기면 찾을 수 없습니다"
+status.not_found_again:
+  en: None of the missing files are in that folder
+  zh-CN: 那个文件夹里没有缺失的文件
+  zh-TW: 那個資料夾裡沒有缺失的檔案
+  ja: そのフォルダーに見つからないファイルはありません
+  ko: 그 폴더에는 없어진 파일이 없습니다
+status.unread:
+  en: "%{count} files could not be read"
+  zh-CN: "%{count} 个文件读取失败"
+  zh-TW: "%{count} 個檔案讀取失敗"
+  ja: "%{count} 個のファイルを読めませんでした"
+  ko: "파일 %{count}개를 읽지 못했습니다"
+status.minutes_left:
+  en: "about %{count} min left"
+  zh-CN: "约剩 %{count} 分钟"
+  zh-TW: "約剩 %{count} 分鐘"
+  ja: "残り約 %{count} 分"
+  ko: "약 %{count}분 남음"
+status.hours_left:
+  en: "about %{count} h left"
+  zh-CN: "约剩 %{count} 小时"
+  zh-TW: "約剩 %{count} 小時"
+  ja: "残り約 %{count} 時間"
+  ko: "약 %{count}시간 남음"
+tools.copies:
+  en: Extracted copies
+  zh-CN: 解压副本
+  zh-TW: 解壓副本
+  ja: 展開したコピー
+  ko: 압축을 푼 사본
+tools.no_copies:
+  en: No archive has been extracted next to itself.
+  zh-CN: 没有压缩包另外解压过。
+  zh-TW: 沒有壓縮檔另外解壓過。
+  ja: 展開したコピーはありません。
+  ko: 압축을 푼 사본이 없습니다.
+tools.copies_about:
+  en: "%{count} items have an archive that was also extracted, taking up %{size} twice. They are only listed here, nothing is deleted."
+  zh-CN: "%{count} 件商品的压缩包另外解压过，重复占用 %{size}。这里只列出来，不会删除。"
+  zh-TW: "%{count} 件商品的壓縮檔另外解壓過，重複佔用 %{size}。這裡只列出來，不會刪除。"
+  ja: "%{count} 件の商品でアーカイブが展開済みで、%{size} が重複しています。一覧にするだけで削除はしません。"
+  ko: "상품 %{count}개의 압축 파일이 따로 풀려 있어 %{size}를 중복으로 차지합니다. 목록만 보여 주고 삭제하지 않습니다."
+file.split:
+  en: Split off
+  zh-CN: 拆出
+  zh-TW: 拆出
+  ja: 分ける
+  ko: 분리
+file.split_tip:
+  en: Make this file an item of its own
+  zh-CN: 让这个文件单独成为一个商品
+  zh-TW: 讓這個檔案單獨成為一個商品
+  ja: このファイルを別の商品にする
+  ko: 이 파일을 별도 상품으로 만들기
+batch.merge:
+  en: Merge into one item
+  zh-CN: 合并成一个商品
+  zh-TW: 合併成一個商品
+  ja: 1 つの商品にまとめる
+  ko: 한 상품으로 합치기
+batch.merge_confirm:
+  en: "Merge %{count} items into \"%{title}\"?"
+  zh-CN: "把 %{count} 个商品合并成「%{title}」吗？"
+  zh-TW: "把 %{count} 個商品合併成「%{title}」嗎？"
+  ja: "%{count} 件の商品を「%{title}」にまとめますか？"
+  ko: "상품 %{count}개를 \"%{title}\"(으)로 합칠까요?"
+batch.merge_detail:
+  en: Files, tags, collections, notes and pictures come together. Nothing moves on disk.
+  zh-CN: 文件、标签、收藏夹、备注和图片都会合在一起。磁盘上的文件不动。
+  zh-TW: 檔案、標籤、收藏夾、備註和圖片都會合在一起。磁碟上的檔案不動。
+  ja: ファイル、タグ、コレクション、メモ、画像がまとまります。ディスク上のファイルは動きません。
+  ko: 파일, 태그, 컬렉션, 메모, 이미지가 합쳐집니다. 디스크의 파일은 그대로입니다.
+root.overlaps:
+  en: That folder is inside or around another source folder
+  zh-CN: 这个文件夹和另一个来源目录重叠，没有采用
+  zh-TW: 這個資料夾和另一個來源目錄重疊，沒有採用
+  ja: 別のソースフォルダーと重なるため使えません
+  ko: 다른 소스 폴더와 겹쳐 사용할 수 없습니다
 batch.all:
   en: Select all
   zh-CN: 全选这些
@@ -743,12 +869,6 @@ file.extracted:
   zh-TW: 解壓副本
   ja: 展開済みコピー
   ko: 압축 해제본
-hint.extracted:
-  en: Also extracted (%{count} files)
-  zh-CN: 另外解压了一份（%{count} 个文件）
-  zh-TW: 另外解壓了一份（%{count} 個檔案）
-  ja: 展開済みのコピーもあります（%{count} ファイル）
-  ko: 압축 해제본도 있습니다 (%{count}개 파일)
 hint.duplicates:
   en: Same content in %{count} other places
   zh-CN: 同样内容还有 %{count} 处

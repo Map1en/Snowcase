@@ -21,7 +21,7 @@ use gpui_kit::component::select::{SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::*;
 use gpui_kit::*;
 use snowcase_core::ingest::files::{collect_files, inspect_file};
-use snowcase_core::library::Library;
+use snowcase_core::library::{Library, below, comparable};
 use snowcase_core::snapshot::{Filter, Part, Scope, SortKey};
 use snowcase_core::{FacetNode, FolderId, ItemId, StoreError, TagId};
 
@@ -129,6 +129,8 @@ pub struct LibraryView {
     selects: Vec<(FilterField, Choices)>,
     pending_imports: usize,
     last_failures: usize,
+    outside: usize,
+    notice: Option<&'static str>,
     open_nodes: HashSet<TreeNode>,
     open_dirs: BTreeSet<disk::DirKey>,
     listings: HashMap<disk::DirKey, disk::Listing>,
@@ -213,7 +215,7 @@ impl LibraryView {
             cx.observe_window_activation(window, |this, window, cx| {
                 let now = cx.background_executor().now();
                 let due = this.store.read(cx).last_scan().is_none_or(|last| now.duration_since(last) >= RESCAN_AFTER);
-                if window.is_window_active() && due {
+                if window.is_window_active() && due && !this.store.read(cx).is_scanning() {
                     this.scan(None, cx);
                 }
             }),
@@ -356,6 +358,8 @@ impl LibraryView {
             selects,
             pending_imports: 0,
             last_failures: 0,
+            outside: 0,
+            notice: None,
             open_nodes: HashSet::new(),
             open_dirs: open_dirs.into_iter().map(|(root, path)| (snowcase_core::RootId(root), path)).collect(),
             listings: HashMap::new(),
@@ -522,6 +526,7 @@ impl LibraryView {
         self.selected = self.selected.filter(|id| library.item(*id).is_some());
         self.part = self.part.take().filter(|part| library.has_node(&part.node));
         self.chosen.retain(|node| library.has_node(node));
+        self.outside = self.outside.min(library.loose_files().len());
         self.viewer = self.viewer.take().filter(|viewer| library.item(viewer.item).is_some());
         self.visible = 0..0;
         let order = self.rows.clone();
@@ -538,28 +543,59 @@ impl LibraryView {
     }
 
     pub(crate) fn add_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let roots: Vec<String> = self
+            .store
+            .read(cx)
+            .snapshot()
+            .map(|library| library.roots().into_iter().map(|(root, _)| comparable(&root.path)).collect())
+            .unwrap_or_default();
+        let (inside, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| {
+            let path = comparable(&path.to_string_lossy());
+            roots.iter().any(|root| path == *root || below(&path, root).is_some())
+        });
+        self.outside = 0;
+        self.last_failures = 0;
+        self.notice = None;
+        if !inside.is_empty() {
+            self.scan(None, cx);
+        }
+        if paths.is_empty() {
+            return;
+        }
         self.pending_imports += 1;
         cx.notify();
         let inspected = cx.background_spawn(async move {
-            collect_files(&paths)
-                .iter()
-                .map(|path| inspect_file(path))
-                .collect::<Vec<_>>()
+            let (inside, outside): (Vec<_>, Vec<_>) = collect_files(&paths)
+                .into_iter()
+                .partition(|path| roots.iter().any(|root| below(&comparable(&path.to_string_lossy()), root).is_some()));
+            (outside.iter().map(|path| inspect_file(path)).collect::<Vec<_>>(), !inside.is_empty())
         });
         cx.spawn(async move |this, cx| {
-            let results = inspected.await;
+            let (results, scan) = inspected.await;
             this.update(cx, |this, cx| {
+                if scan {
+                    this.scan(None, cx);
+                }
                 let (files, failures): (Vec<_>, Vec<_>) =
                     results.into_iter().partition(Result::is_ok);
                 this.last_failures = failures.len();
                 this.pending_imports -= 1;
-                let files = files.into_iter().flatten().collect();
+                let files: Vec<_> = files.into_iter().flatten().collect();
+                this.outside = files.len();
                 this.change(cx, move |library| library.import(files));
                 this.store.update(cx, |store, cx| store.start_background(cx));
             })
             .ok();
         })
         .detach();
+    }
+
+    pub fn show_item(&mut self, id: ItemId, window: &mut Window, cx: &mut Context<Self>) {
+        self.reset(window, cx);
+        self.select(Some(id), window, cx);
+        if let Some(ix) = self.rows.iter().position(|row| *row == id) {
+            self.scroll_to_row(ix);
+        }
     }
 
     pub(crate) fn show_tag(&mut self, tag: TagId, window: &mut Window, cx: &mut Context<Self>) {

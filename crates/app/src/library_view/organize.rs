@@ -86,6 +86,41 @@ impl LibraryView {
         .detach();
     }
 
+    fn chosen_items(&self) -> Option<Vec<ItemId>> {
+        let items: BTreeSet<ItemId> = self.chosen.iter().filter(|node| node.blob_id.is_none()).map(|node| node.item_id).collect();
+        (items.len() > 1 && items.len() == self.chosen.len()).then(|| items.into_iter().collect())
+    }
+
+    fn merge_chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(items), Some(library)) = (self.chosen_items(), self.store.read(cx).snapshot()) else {
+            return;
+        };
+        let size = |id: &ItemId| (library.facts(*id).map_or(0, |facts| facts.file_count), std::cmp::Reverse(*id));
+        let Some(into) = items.iter().copied().max_by_key(size) else {
+            return;
+        };
+        let title = library.item(into).map(|item| item.title.clone()).unwrap_or_default();
+        let others: Vec<ItemId> = items.into_iter().filter(|id| *id != into).collect();
+        let message = tr!(cx, "batch.merge_confirm", count = others.len() + 1, title = title);
+        let detail = tr!(cx, "batch.merge_detail");
+        let (merge, cancel) = (tr!(cx, "tags.merge"), tr!(cx, "action.cancel"));
+        let answer = window.prompt(PromptLevel::Warning, &message, Some(&detail), &[merge.as_ref(), cancel.as_ref()], cx);
+        let epoch = self.store.read(cx).epoch();
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            this.update_in(cx, |this, window, cx| {
+                let merged = move |library: &mut Library| library.merge_all(into, &others);
+                this.store.update(cx, |store, cx| store.change_unless_restored(epoch, merged, cx)).detach();
+                this.chosen.clear();
+                this.select(Some(into), window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub(crate) fn render_batch(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         if self.chosen.is_empty() {
             return None;
@@ -117,6 +152,13 @@ impl LibraryView {
                         .w(px(190.))
                         .child(Select::new(&self.batch_folder).id("batch-folder").placeholder(tr!(cx, "batch.folder")).small()),
                 )
+                .children(self.chosen_items().map(|_| {
+                    Button::new("batch-merge")
+                        .outline()
+                        .small()
+                        .label(tr!(cx, "batch.merge"))
+                        .on_click(cx.listener(|this, _, window, cx| this.merge_chosen(window, cx)))
+                }))
                 .child(div().flex_1())
                 .child(Button::new("batch-clear").ghost().small().label(tr!(cx, "batch.clear")).on_click(cx.listener(
                     |this, _, _, cx| {

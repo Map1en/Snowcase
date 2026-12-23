@@ -22,7 +22,7 @@ mod tags;
 pub use conditions::{Condition, Rule};
 pub use disk::{DiskMark, DiskMarks};
 pub use facts::ItemFacts;
-pub use hints::Hints;
+pub use hints::{ExtractedCopy, Hints};
 pub use licenses::{ItemLicense, LicenseCondition, LicenseMarks, Tone};
 pub(crate) use licenses::{Licenses, record};
 pub use packages::PackageSummary;

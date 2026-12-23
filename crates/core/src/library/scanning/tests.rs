@@ -369,3 +369,53 @@ fn files_under_a_folder_that_could_not_be_read_are_not_called_missing() {
         assert_eq!(files(&fixture.library), before);
     }
 }
+
+#[test]
+fn splitting_an_archive_off_takes_its_extracted_copies_and_tags_and_a_rescan_leaves_it_alone() {
+    let mut fx = fixture();
+    write_zip(fx.root(), "Set/Coat_v1.2.zip", &[("Coat/Coat.unitypackage", PACKAGE), ("Coat/body.png", TEXTURE)]);
+    write(fx.root(), "Set/Coat_v1.2/Coat/Coat.unitypackage", PACKAGE);
+    write(fx.root(), "Set/Coat_v1.2/Coat/body.png", TEXTURE);
+    write(fx.root(), "Set/Hat.unitypackage", b"hat");
+    fx.scan();
+    assert_eq!(fx.library.items().len(), 1);
+    let set = fx.library.items()[0].id;
+    let archive = fx.library.files(set).iter().find(|file| file.file.file_name == "Coat_v1.2.zip").unwrap().blob.id;
+    let node = FacetNode { item_id: set, blob_id: Some(archive), inner_path: Some("Coat/Coat.unitypackage!/Assets/Coat.prefab".into()) };
+    fx.library.tag(&node, "winter").unwrap();
+
+    let coat = fx.library.split_file(set, archive).unwrap().unwrap();
+
+    assert_eq!(fx.library.item(coat).unwrap().title, "Coat");
+    assert_eq!((fx.library.files(set).len(), fx.library.files(coat).len()), (1, 3));
+    assert_eq!(fx.library.tags_on(&FacetNode { item_id: coat, ..node }).len(), 1);
+    let hat = fx.library.files(set)[0].blob.id;
+    assert_eq!(fx.library.split_file(set, hat).unwrap(), None, "the last file stays");
+    let report = fx.scan();
+    assert_eq!((report.new_items, report.new_files, fx.library.items().len()), (0, 0, 2));
+    write_zip(fx.root(), "Set/Coat_v1.2.zip", &[("Coat/Coat.unitypackage", PACKAGE), ("Coat/body.png", TEXTURE), ("Coat/more.png", b"more")]);
+    write(fx.root(), "Set/Coat_v1.2/Coat/more.png", b"more");
+    fx.scan();
+    assert_eq!((fx.library.files(set).len(), fx.library.files(coat).len()), (1, 5), "a new download and a new copy follow the split item");
+    fx.library.merge_all(set, &[coat]).unwrap();
+    assert_eq!((fx.library.items().len(), fx.library.files(set).len()), (1, 6));
+}
+
+#[test]
+fn copies_next_to_their_archive_in_one_folder_are_linked_also_for_files_already_known() {
+    let mut fx = fixture();
+    write(fx.root(), "Coat/Coat/Coat.unitypackage", PACKAGE);
+    write(fx.root(), "Coat/Coat/body.png", TEXTURE);
+    write(fx.root(), "Coat/readme.txt", b"mine");
+    fx.scan();
+    let coat = fx.library.items()[0].id;
+    let copies = |library: &Library| library.files(coat).iter().filter(|file| file.file.extracted_from_blob_id.is_some()).count();
+    assert_eq!(copies(&fx.library), 0);
+
+    write_zip(fx.root(), "Coat/Coat.zip", &[("Coat/Coat.unitypackage", PACKAGE), ("Coat/body.png", TEXTURE)]);
+    fx.scan();
+
+    assert_eq!((fx.library.items().len(), fx.library.files(coat).len(), copies(&fx.library)), (1, 4, 2));
+    fx.scan();
+    assert_eq!(copies(&fx.library), 2);
+}

@@ -8,11 +8,37 @@ use crate::disk::natural_cmp;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hints {
     pub extracted: usize,
+    pub extracted_size: i64,
     pub duplicates: usize,
     pub versions: Vec<(ItemId, String)>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtractedCopy {
+    pub item: ItemId,
+    pub title: String,
+    pub files: usize,
+    pub size: i64,
+    pub path: String,
+}
+
 impl Snapshot {
+    pub fn extracted_copies(&self) -> Vec<ExtractedCopy> {
+        let mut copies: Vec<ExtractedCopy> = self
+            .items()
+            .iter()
+            .filter_map(|item| {
+                let files: Vec<_> = self.item_files(item.id).iter().filter(|file| file.extracted_from_blob_id.is_some()).collect();
+                let locations = self.index.locations.get(&files.first()?.blob_id)?;
+                let path = self.location_path(&self.catalog.locations[*locations.first()?]);
+                let size = files.iter().filter_map(|file| self.blob(file.blob_id)).map(|blob| blob.size).sum();
+                Some(ExtractedCopy { item: item.id, title: item.title.clone(), files: files.len(), size, path })
+            })
+            .collect();
+        copies.sort_by_key(|copy| std::cmp::Reverse(copy.size));
+        copies
+    }
+
     pub fn hints(&self, id: ItemId) -> Hints {
         let own = self.item_files(id);
         let blobs: HashSet<BlobId> = own.iter().map(|file| file.blob_id).collect();
@@ -37,9 +63,11 @@ impl Snapshot {
                 (Some(other_version) != version).then(|| (*other, other_version.to_owned()))
             })
             .collect();
+        let copies = own.iter().filter(|file| file.extracted_from_blob_id.is_some());
         versions.sort_by(|a, b| natural_cmp(&a.1, &b.1));
         Hints {
-            extracted: own.iter().filter(|file| file.extracted_from_blob_id.is_some()).count(),
+            extracted: copies.clone().count(),
+            extracted_size: copies.filter_map(|file| self.blob(file.blob_id)).map(|blob| blob.size).sum(),
             duplicates,
             versions,
         }
