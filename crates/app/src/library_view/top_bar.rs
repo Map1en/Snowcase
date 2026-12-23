@@ -13,6 +13,11 @@ impl LibraryView {
         self.disk.is_none() && self.tag_manager.is_none()
     }
 
+    fn toggle_maybe(&mut self, cx: &mut Context<Self>) {
+        self.filter.maybe_on_booth = !self.filter.maybe_on_booth;
+        self.refresh(cx);
+    }
+
     fn toggle_unlinked(&mut self, cx: &mut Context<Self>) {
         self.filter.unlinked = !self.filter.unlinked;
         self.refresh(cx);
@@ -32,7 +37,7 @@ impl LibraryView {
                         .child(Select::new(state).id(id).placeholder(label).cleanable(true).small())
                 })
         };
-        let count = active.len() + self.filter.license.len() + usize::from(self.filter.unlinked);
+        let count = active.len() + self.filter.license.len() + usize::from(self.filter.unlinked) + usize::from(self.filter.maybe_on_booth);
         let filter_label = if count == 0 {
             tr!(cx, "filter.more")
         } else {
@@ -124,6 +129,15 @@ impl LibraryView {
                                 .tooltip(tr!(cx, "action.remove"))
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_unlinked(cx)))
                         }))
+                        .children(self.filter.maybe_on_booth.then(|| {
+                            Button::new("active-filter-maybe")
+                                .compact()
+                                .small()
+                                .primary()
+                                .label(format!("{}  ×", tr!(cx, "filter.maybe_on_booth")))
+                                .tooltip(tr!(cx, "action.remove"))
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_maybe(cx)))
+                        }))
                         .children(self.license_chips(cx)),
                 )
             })
@@ -162,6 +176,14 @@ impl LibraryView {
                                 .label(tr!(cx, "filter.unlinked"))
                                 .selected(self.filter.unlinked)
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_unlinked(cx))),
+                        )
+                        .child(
+                            Button::new("filter-maybe")
+                                .ghost()
+                                .small()
+                                .label(tr!(cx, "filter.maybe_on_booth"))
+                                .selected(self.filter.maybe_on_booth)
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_maybe(cx))),
                         )
                         .child(
                             Button::new("license-filter-toggle")

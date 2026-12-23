@@ -121,6 +121,35 @@ impl LibraryView {
                     )
                 })
         });
+        let finished = store.snapshot().filter(|_| store.lookup_progress().finished).map(|library| {
+            let summary = library.lookup_summary();
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(div().id("lookup-summary").test_support().child(tr!(
+                    cx,
+                    "status.lookup_summary",
+                    linked = store.lookup_progress().linked,
+                    missing = summary.not_found,
+                    login = summary.needs_login
+                )))
+                .when(summary.maybe > 0, |this| {
+                    this.child(
+                        Button::new("show-maybe")
+                            .outline()
+                            .xsmall()
+                            .label(tr!(cx, "status.lookup_maybe", count = summary.maybe))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.reset(window, cx);
+                                this.filter.maybe_on_booth = true;
+                                this.refresh(cx);
+                            })),
+                    )
+                })
+                .child(Button::new("dismiss-summary").ghost().xsmall().icon(IconName::Close).on_click(cx.listener(
+                    |this, _, _, cx| this.store.update(cx, |store, cx| store.dismiss_lookup(cx)),
+                )))
+        });
         h_flex()
             .id("status-bar")
             .test_support()
@@ -135,6 +164,7 @@ impl LibraryView {
             .text_color(theme.muted_foreground)
             .children(background)
             .children(lookup)
+            .children(finished)
             .children(notes.into_iter().map(|note| div().child(note)))
             .children(unsupported)
             .child(div().flex_1())

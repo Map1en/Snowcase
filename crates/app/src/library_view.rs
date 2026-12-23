@@ -108,6 +108,7 @@ pub struct LibraryView {
     batch_input: Entity<InputState>,
     batch_folder: Choices,
     grid_width: Pixels,
+    visible: std::ops::Range<usize>,
     grid_scroll: VirtualListScrollHandle,
     search: Entity<InputState>,
     tag_input: Entity<InputState>,
@@ -334,6 +335,7 @@ impl LibraryView {
             batch_input,
             batch_folder,
             grid_width: px(0.),
+            visible: 0..0,
             grid_scroll: VirtualListScrollHandle::new(),
             search,
             tag_input,
@@ -521,6 +523,7 @@ impl LibraryView {
         self.part = self.part.take().filter(|part| library.has_node(&part.node));
         self.chosen.retain(|node| library.has_node(node));
         self.viewer = self.viewer.take().filter(|viewer| library.item(viewer.item).is_some());
+        self.visible = 0..0;
         let order = self.rows.clone();
         self.store.update(cx, |store, _| store.set_lookup_order(order));
         cx.notify();
@@ -578,8 +581,13 @@ impl LibraryView {
         self.pick_filter(FilterField::Tag, None, window, cx);
     }
 
-    pub fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn forget_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.unsaved_notes.clear();
+        self.reset(window, cx);
+        self.unsaved_notes.clear();
+    }
+
+    pub fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.select(None, window, cx);
         self.filter = Filter::default();
         self.search.update(cx, |input, cx| input.set_value("", window, cx));

@@ -225,3 +225,34 @@ fn a_shortcut_found_while_reading_details_sends_the_item_back_with_its_booth_id(
     assert!(library.pending_contents().is_empty(), "the shortcut is read only once");
 }
 
+#[test]
+fn the_other_candidates_are_compared_once_and_a_forgotten_lookup_starts_over() {
+    let (data, _assets, mut library) = library_with(&[("Seashell/Seashell_v1.0.0.unitypackage", b"seashell")]);
+    let seashell = id_of(&library, "Seashell");
+    let card = |id| Card { id, name: format!("Item {id}"), shop: "Shop".into() };
+    let first = library.pending_lookups().remove(0);
+    assert!(first.others.is_empty());
+
+    library.apply_lookup(first.clone(), LookupResult::Candidates(vec![card(1)])).unwrap();
+    assert!(library.pending_lookups().is_empty(), "there is no second candidate to compare");
+    library.apply_lookup(first.clone(), LookupResult::Candidates(vec![card(1), card(2)])).unwrap();
+    assert_eq!(library.pending_lookups()[0].others, [card(1), card(2)]);
+    library.apply_lookup(first.clone(), LookupResult::Compared(vec![card(1), card(2)])).unwrap();
+    drop(library);
+    let mut library = Library::open(data.path()).unwrap();
+    assert!(library.pending_lookups().is_empty());
+    assert!(library.may_be_on_booth(seashell));
+    assert_eq!(library.lookup_summary().maybe, 1);
+
+    library.forget_lookup(seashell).unwrap();
+    assert!(!library.may_be_on_booth(seashell));
+    assert!(library.pending_lookups()[0].others.is_empty());
+    library.apply_lookup(first.clone(), LookupResult::Candidates(vec![card(1), card(2)])).unwrap();
+    library.unlink_booth(seashell).unwrap();
+    assert!(library.pending_lookups().is_empty());
+    assert!(!library.may_be_on_booth(seashell), "a refused item is not waiting for anything");
+    let late = LookupResult::Confirmed { listing: Box::new(listing(2, &[])), cover: None, small: None };
+    assert!(!library.apply_lookup(first, late).unwrap());
+    library.forget_lookup(seashell).unwrap();
+    assert_eq!(library.pending_lookups().len(), 1, "asking again overrides an earlier refusal");
+}

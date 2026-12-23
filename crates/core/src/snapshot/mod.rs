@@ -6,7 +6,7 @@ use snowcase_store::{Blob, BlobId, BlobLocation, Catalog, Facet, FacetKey, Facet
 
 use facts::facts_of;
 
-use crate::lookup::LookupState;
+use crate::lookup::{Lookup, LookupState, LookupSummary, Status};
 
 mod conditions;
 mod disk;
@@ -182,6 +182,27 @@ impl Snapshot {
 
     pub fn lookup(&self, id: ItemId) -> Option<&LookupState> {
         self.lookups.get(&id)
+    }
+
+    pub fn still_wants(&self, lookup: &Lookup) -> bool {
+        self.item(lookup.item_id).is_some_and(|item| item.title == lookup.title) && !self.index.decided.contains(&lookup.item_id)
+    }
+
+    pub fn may_be_on_booth(&self, id: ItemId) -> bool {
+        !self.index.decided.contains(&id) && self.lookup(id).is_some_and(|state| !state.candidates.is_empty())
+    }
+
+    pub fn lookup_summary(&self) -> LookupSummary {
+        let mut summary = LookupSummary::default();
+        for item in self.items().iter().filter(|item| !self.index.decided.contains(&item.id)) {
+            match self.lookup(item.id).map(|state| state.status) {
+                Some(Status::Candidates | Status::Compared) => summary.maybe += 1,
+                Some(Status::NotFound | Status::Gone) => summary.not_found += 1,
+                Some(Status::NeedsLogin) => summary.needs_login += 1,
+                _ => {}
+            }
+        }
+        summary
     }
 
     pub fn booth_page(&self, id: ItemId) -> Option<(&str, &str)> {

@@ -128,7 +128,7 @@ impl Shell {
             }
             let restored = this.update_in(cx, |this, window, cx| {
                 this.settings.busy = true;
-                this.library_view.update(cx, |view, cx| view.reset(window, cx));
+                this.library_view.update(cx, |view, cx| view.forget_library(window, cx));
                 this.store.update(cx, |store, cx| store.restore(source, cx))
             });
             let Ok(restored) = restored else {
@@ -136,7 +136,7 @@ impl Shell {
             };
             let done = restored.await;
             this.update_in(cx, |this, window, cx| {
-                this.library_view.update(cx, |view, cx| view.reset(window, cx));
+                this.library_view.update(cx, |view, cx| view.forget_library(window, cx));
                 let done = done.map(|()| tr!(cx, "backup.restored", name = name));
                 this.finish(done, cx);
             })

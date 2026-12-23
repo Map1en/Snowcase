@@ -17,10 +17,6 @@ pub(super) fn restore(stored: StoredLookup) -> Option<(ItemId, LookupState)> {
 }
 
 impl Library {
-    fn has_booth_source(&self, id: ItemId) -> bool {
-        self.catalog.sources.iter().any(|source| source.item_id == id && source.store == StoreKind::Booth)
-    }
-
     pub fn pending_lookups(&self) -> Vec<Lookup> {
         let decided: HashSet<ItemId> = self
             .catalog
@@ -45,17 +41,21 @@ impl Library {
                 if query.is_none() && hint.is_none() {
                     return None;
                 }
+                let mut others = Vec::new();
                 if let Some(state) = self.lookups.get(&item.id) {
                     let fresh = state.title == item.title && state.rules == RULES;
                     let settled = match state.status {
                         Status::Failed | Status::Confirmed => false,
-                        Status::Candidates | Status::NotFound => {
+                        Status::Candidates | Status::Compared | Status::NotFound => {
                             hint.is_none_or(|hint| state.candidates.iter().any(|card| card.id == hint))
                         }
                         Status::NeedsLogin | Status::Gone => true,
                     };
                     if fresh && settled {
-                        return None;
+                        if state.status != Status::Candidates || state.candidates.len() < 2 {
+                            return None;
+                        }
+                        others = state.candidates.clone();
                     }
                 }
                 let files = files
@@ -66,25 +66,26 @@ impl Library {
                     .flatten()
                     .cloned()
                     .collect();
-                Some(Lookup { item_id: item.id, title: item.title.clone(), query, hint, files })
+                Some(Lookup { item_id: item.id, title: item.title.clone(), query, hint, files, others })
             })
             .collect()
     }
 
-    pub fn apply_lookup(&mut self, lookup: Lookup, result: LookupResult) -> Result<(), StoreError> {
+    pub fn apply_lookup(&mut self, lookup: Lookup, result: LookupResult) -> Result<bool, StoreError> {
         let id = lookup.item_id;
-        if self.item(id).is_none() {
-            return Ok(());
+        if !self.still_wants(&lookup) {
+            return Ok(false);
         }
+        let linked = matches!(result, LookupResult::Confirmed { .. });
         let status = result.status();
         let candidates = match result {
-            LookupResult::Confirmed { listing, cover, small } if !self.has_booth_source(id) => {
+            LookupResult::Confirmed { listing, cover, small } => {
                 let page = StorePage::new(&listing.item, &listing.images);
                 self.link_store(id, &page, cover.as_ref(), small.as_ref(), LinkedBy::Auto)?;
                 self.refresh_items(&[id])?;
                 Vec::new()
             }
-            LookupResult::Candidates(cards) => cards,
+            LookupResult::Candidates(cards) | LookupResult::Compared(cards) => cards,
             _ => Vec::new(),
         };
         self.cache.save_lookup(&StoredLookup {
@@ -96,7 +97,17 @@ impl Library {
         })?;
         Arc::make_mut(&mut Arc::make_mut(&mut self.snapshot).lookups)
             .insert(id, LookupState { title: lookup.title, rules: RULES, status, candidates });
-        Ok(())
+        Ok(linked)
+    }
+
+    pub fn forget_lookup(&mut self, id: ItemId) -> Result<(), StoreError> {
+        if self.booth_page(id).is_some() {
+            return Ok(());
+        }
+        self.store.forget_declined_source(id, StoreKind::Booth)?;
+        self.cache.forget_lookup(id.0)?;
+        Arc::make_mut(&mut Arc::make_mut(&mut self.snapshot).lookups).remove(&id);
+        self.refresh_items(&[id])
     }
 
     pub fn lookups_spent_today(&mut self, day: &str) -> Result<i32, StoreError> {

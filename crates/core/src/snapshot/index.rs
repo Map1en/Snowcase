@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use snowcase_store::{Blob, BlobId, Item, ItemFile, ItemId, StoreKind, Tag, TagId};
@@ -15,6 +15,7 @@ pub(crate) struct Index {
     pub(crate) prints: HashMap<String, Vec<(ItemId, BlobId)>>,
     pub(crate) roots: HashMap<String, Vec<ItemId>>,
     pub(crate) booth: HashMap<ItemId, usize>,
+    pub(crate) decided: HashSet<ItemId>,
     pub(crate) recent_since: i64,
     pub(crate) covers: HashMap<ItemId, String>,
     pub(crate) words: HashMap<String, Vec<ItemId>>,
@@ -49,6 +50,9 @@ impl Snapshot {
             members.sort_by(|a, b| a.0.cmp(&b.0));
         }
         for (ix, source) in catalog.sources.iter().enumerate() {
+            if source.store == StoreKind::Booth {
+                index.decided.insert(source.item_id);
+            }
             if source.store == StoreKind::Booth && source.url.is_some() {
                 index.booth.entry(source.item_id).or_insert(ix);
             }

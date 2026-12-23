@@ -27,6 +27,7 @@ pub struct Filter {
     pub shop: Option<String>,
     pub tag: Option<TagId>,
     pub unlinked: bool,
+    pub maybe_on_booth: bool,
     pub license: Vec<LicenseCondition>,
     pub conditions: Vec<ConditionId>,
 }
@@ -147,6 +148,7 @@ impl Snapshot {
         };
         self.in_scope(item, &filter.scope)
             && !(filter.unlinked && self.booth_page(item.id).is_some())
+            && (!filter.maybe_on_booth || self.may_be_on_booth(item.id))
             && filter.shop.as_ref().is_none_or(|shop| facts.shop.as_ref() == Some(shop))
             && filter.tag.is_none_or(|tag| facts.all_tags.contains(&tag))
             && self.license_fit(item.id, filter).is_some()

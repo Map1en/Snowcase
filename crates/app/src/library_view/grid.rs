@@ -126,6 +126,15 @@ impl LibraryView {
             )
     }
 
+    pub(crate) fn show_rows(&mut self, range: std::ops::Range<usize>, cx: &mut Context<Self>) {
+        let range = range.start.min(self.rows.len())..range.end.min(self.rows.len());
+        if self.visible != range {
+            let shown = self.rows[range.clone()].to_vec();
+            self.visible = range;
+            self.store.update(cx, |store, _| store.set_visible(shown));
+        }
+    }
+
     pub(crate) fn measure_width(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let view = cx.entity().downgrade();
         canvas(
@@ -163,6 +172,7 @@ impl LibraryView {
             .child(self.measure_width(cx))
             .child(
                 v_virtual_list(cx.entity(), "asset-grid", sizes, move |this, range, _, cx| {
+                    this.show_rows(range.start * columns..range.end * columns, cx);
                     let store = this.store.read(cx);
                     let Some(library) = store.snapshot() else {
                         return Vec::new();
@@ -334,6 +344,7 @@ impl LibraryView {
                     .overflow_hidden()
                     .child(
                         v_virtual_list(cx.entity(), "asset-list", sizes, move |this, range, _, cx| {
+                            this.show_rows(range.clone(), cx);
                             let store = this.store.read(cx);
                             let Some(library) = store.snapshot() else {
                                 return Vec::new();

@@ -387,6 +387,17 @@ impl Store {
         })
     }
 
+    pub fn forget_declined_source(&mut self, item_id: ItemId, store: StoreKind) -> Result<()> {
+        diesel::delete(
+            item_source::table
+                .filter(item_source::item_id.eq(item_id))
+                .filter(item_source::store.eq(store))
+                .filter(item_source::url.is_null()),
+        )
+        .execute(&mut self.conn)?;
+        Ok(())
+    }
+
     pub fn decline_store_source(&mut self, item_id: ItemId, store: StoreKind) -> Result<Vec<Media>> {
         self.conn.transaction(|conn| {
             diesel::delete(

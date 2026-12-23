@@ -400,6 +400,11 @@ impl Cache {
         Ok(())
     }
 
+    pub fn forget_lookup(&mut self, item_id: i64) -> Result<()> {
+        diesel::delete(lookup::table.find(item_id)).execute(&mut self.conn)?;
+        Ok(())
+    }
+
     pub fn load_lookups(&mut self) -> Result<Vec<StoredLookup>> {
         let rows: Vec<(i64, String, i32, String, Option<String>)> =
             lookup::table.order(lookup::item_id).load(&mut self.conn)?;

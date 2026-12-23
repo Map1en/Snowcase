@@ -6,6 +6,7 @@ use gpui_kit::*;
 use snowcase_booth as booth;
 use snowcase_core::snapshot::Snapshot;
 use snowcase_core::ItemId;
+use snowcase_core::lookup::Status;
 
 use crate::i18n::tr;
 use crate::library_view::*;
@@ -104,5 +105,38 @@ impl LibraryView {
                     .into_any_element(),
             }))
             .children(self.render_candidates(id, library, cx))
+            .children(self.render_lookup(id, library, cx))
+    }
+
+    fn render_lookup(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Option<Div> {
+        let store = self.store.read(cx);
+        if !store.can_look_up() {
+            return None;
+        }
+        let asked = store.is_asked(id);
+        let state = match library.lookup(id).map(|state| state.status) {
+            _ if asked => Some(tr!(cx, "booth.searching")),
+            Some(Status::NotFound) => Some(tr!(cx, "booth.not_found")),
+            Some(Status::Gone) => Some(tr!(cx, "booth.gone")),
+            Some(Status::NeedsLogin) => Some(tr!(cx, "booth.needs_login")),
+            _ => None,
+        };
+        let muted = cx.theme().muted_foreground;
+        Some(
+            h_flex()
+                .gap_2()
+                .items_center()
+                .children(state.map(|state| div().id("lookup-state").test_support().text_color(muted).child(state)))
+                .child(
+                    Button::new("look-up-again")
+                        .ghost()
+                        .xsmall()
+                        .label(tr!(cx, "booth.look_up"))
+                        .disabled(asked || store.is_halted())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.store.update(cx, |store, cx| store.look_up_again(id, cx));
+                        })),
+                ),
+        )
     }
 }

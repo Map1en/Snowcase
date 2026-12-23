@@ -1272,3 +1272,84 @@ fn the_cover_opens_every_picture_and_store_pictures_load_only_when_looked_at(cx:
     press(window, "escape", cx);
     assert!(!exists(window, "viewer", cx));
 }
+
+#[gpui_kit::test]
+fn the_second_search_result_links_when_the_first_does_not_match_and_a_lookup_can_be_repeated(cx: &mut TestAppContext) {
+    use std::sync::{Arc, Mutex};
+
+    use snowcase_booth::{FetchError, Fetched, listing_url, search_url};
+
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::licensed();
+    let cards = |ids: &[u64]| {
+        let cards: Vec<String> =
+            ids.iter().map(|id| format!(r#"<li class="item-card" data-product-id="{id}" data-product-name="Item {id}" data-product-brand="s"></li>"#)).collect();
+        cards.concat().into_bytes()
+    };
+    let page = |id: u64, file: &str| {
+        format!(
+            r#"{{"id": {id}, "name": "Item {id}", "url": "https://s.booth.pm/items/{id}", "shop": {{"name": "S"}},
+                "variations": [{{"downloadables": [{{"name": "{file}"}}]}}]}}"#
+        )
+        .into_bytes()
+    };
+    let site = Arc::new(Mutex::new(std::collections::HashMap::from([
+        (search_url("Hair"), cards(&[1, 2, 3])),
+        (listing_url(1), page(1, "Other.zip")),
+        (listing_url(2), page(2, "Another.zip")),
+    ])));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (served, log) = (site.clone(), asked.clone());
+    let fetch = move |url: &str, _: bool| {
+        log.lock().unwrap().push(url.to_owned());
+        let bytes = served.lock().unwrap().get(url).cloned().ok_or(FetchError::Status { code: 404, retry_after: None })?;
+        Ok(Fetched { bytes, mime: "text/html".into() })
+    };
+    let (window, view) = open_with_fetch(library, fetch, cx);
+
+    assert!(exists(window, "lookup-summary", cx));
+    assert_eq!(*asked.lock().unwrap(), [search_url("Hair"), listing_url(1), listing_url(2), listing_url(3)]);
+    click(window, "show-maybe", cx);
+    assert_eq!(count(window, "asset", cx), 1);
+    click(window, ("asset", 0usize), cx);
+    assert!(exists(window, ("booth-candidate", 2usize), cx));
+
+    site.lock().unwrap().insert(listing_url(3), page(3, "Hair_v1.3.zip"));
+    click(window, "look-up-again", cx);
+    read(&view, cx, |view, library| {
+        assert_eq!(library.booth_page(view.selected.unwrap()).map(|(_, title)| title), Some("Item 3"));
+        assert!(view.rows.is_empty(), "it is no longer waiting to be confirmed");
+    });
+    click(window, "active-filter-maybe", cx);
+    click(window, "dismiss-summary", cx);
+    assert!(!exists(window, "lookup-summary", cx));
+}
+
+#[gpui_kit::test]
+fn a_listing_that_needs_signing_in_is_asked_for_once_even_when_two_versions_share_it(cx: &mut TestAppContext) {
+    use std::sync::{Arc, Mutex};
+
+    use snowcase_booth::{FetchError, Fetched, listing_url, search_url};
+
+    let assets = tempfile::tempdir().unwrap();
+    for version in ["1.0", "1.1"] {
+        std::fs::write(assets.path().join(format!("Hair_v{version}.unitypackage")), fixtures::unitypackage(&["Assets/S/Hair/Hair.prefab"])).unwrap();
+    }
+    let Fixture { mut library, dir: _dir } = fixtures::empty();
+    library.scan_root(assets.path(), snowcase_core::ingest::names::CodePage::Other).unwrap();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let log = asked.clone();
+    let fetch = move |url: &str, _: bool| {
+        log.lock().unwrap().push(url.to_owned());
+        let card = r#"<li class="item-card" data-product-id="1" data-product-name="Hair" data-product-brand="s"></li>"#;
+        match url == search_url("Hair") {
+            true => Ok(Fetched { bytes: card.into(), mime: "text/html".into() }),
+            false => Err(FetchError::Status { code: 403, retry_after: None }),
+        }
+    };
+    let (window, view) = open_with_fetch(library, fetch, cx);
+
+    assert_eq!(count(window, "asset", cx), 2);
+    assert_eq!(*asked.lock().unwrap(), [search_url("Hair"), listing_url(1)]);
+    assert!(exists(window, "lookup-summary", cx), "two versions sharing one listing are no refusal");
+    read(&view, cx, |_, library| assert_eq!(library.lookup_summary().needs_login, 2));
+}

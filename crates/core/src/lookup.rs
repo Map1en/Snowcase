@@ -15,6 +15,7 @@ pub const DAILY_REQUESTS: i32 = 500;
 pub enum Status {
     Confirmed,
     Candidates,
+    Compared,
     NotFound,
     NeedsLogin,
     Gone,
@@ -26,6 +27,7 @@ impl Status {
         match self {
             Self::Confirmed => "confirmed",
             Self::Candidates => "candidates",
+            Self::Compared => "compared",
             Self::NotFound => "not_found",
             Self::NeedsLogin => "needs_login",
             Self::Gone => "gone",
@@ -34,7 +36,7 @@ impl Status {
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        [Self::Confirmed, Self::Candidates, Self::NotFound, Self::NeedsLogin, Self::Gone, Self::Failed]
+        [Self::Confirmed, Self::Candidates, Self::Compared, Self::NotFound, Self::NeedsLogin, Self::Gone, Self::Failed]
             .into_iter()
             .find(|status| status.as_str() == text)
     }
@@ -48,6 +50,13 @@ pub struct LookupState {
     pub candidates: Vec<Card>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LookupSummary {
+    pub maybe: usize,
+    pub not_found: usize,
+    pub needs_login: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lookup {
     pub item_id: ItemId,
@@ -55,6 +64,7 @@ pub struct Lookup {
     pub query: Option<String>,
     pub hint: Option<u64>,
     pub files: Vec<String>,
+    pub others: Vec<Card>,
 }
 
 impl Lookup {
@@ -67,6 +77,7 @@ impl Lookup {
 pub enum LookupResult {
     Confirmed { listing: Box<Listing>, cover: Option<Picture>, small: Option<Picture> },
     Candidates(Vec<Card>),
+    Compared(Vec<Card>),
     NotFound,
     NeedsLogin,
     Gone,
@@ -78,6 +89,7 @@ impl LookupResult {
         match self {
             Self::Confirmed { .. } => Status::Confirmed,
             Self::Candidates(_) => Status::Candidates,
+            Self::Compared(_) => Status::Compared,
             Self::NotFound => Status::NotFound,
             Self::NeedsLogin => Status::NeedsLogin,
             Self::Gone => Status::Gone,

@@ -641,6 +641,54 @@ backup.exported:
   zh-TW: "已匯出到 %{path}"
   ja: "%{path} に書き出しました"
   ko: "%{path}(으)로 내보냈습니다"
+filter.maybe_on_booth:
+  en: Maybe on BOOTH
+  zh-CN: 可能的 BOOTH 商品
+  zh-TW: 可能的 BOOTH 商品
+  ja: BOOTH の候補あり
+  ko: BOOTH 후보 있음
+booth.look_up:
+  en: Look up again
+  zh-CN: 重新查找
+  zh-TW: 重新查找
+  ja: もう一度探す
+  ko: 다시 찾기
+booth.searching:
+  en: Looking on BOOTH…
+  zh-CN: 正在 BOOTH 上查找…
+  zh-TW: 正在 BOOTH 上查找…
+  ja: BOOTH で検索中…
+  ko: BOOTH에서 찾는 중…
+booth.not_found:
+  en: Not found on BOOTH
+  zh-CN: BOOTH 上搜不到
+  zh-TW: BOOTH 上搜不到
+  ja: BOOTH で見つかりません
+  ko: BOOTH에서 찾지 못했습니다
+booth.gone:
+  en: No longer on BOOTH
+  zh-CN: BOOTH 上已下架
+  zh-TW: BOOTH 上已下架
+  ja: BOOTH で公開終了
+  ko: BOOTH에서 내려갔습니다
+booth.needs_login:
+  en: Only visible when signed in to BOOTH
+  zh-CN: 要登录 BOOTH 才看得到
+  zh-TW: 要登入 BOOTH 才看得到
+  ja: BOOTH にログインしないと見られません
+  ko: BOOTH에 로그인해야 볼 수 있습니다
+status.lookup_summary:
+  en: "BOOTH: %{linked} linked, %{missing} not found, %{login} need signing in"
+  zh-CN: "BOOTH 补全完：新关联 %{linked}，搜不到 %{missing}，要登录 %{login}"
+  zh-TW: "BOOTH 補全完：新關聯 %{linked}，搜不到 %{missing}，要登入 %{login}"
+  ja: "BOOTH 照合完了：%{linked} 件リンク、見つからない %{missing}、要ログイン %{login}"
+  ko: "BOOTH 보완 완료: %{linked}개 연결, 못 찾음 %{missing}, 로그인 필요 %{login}"
+status.lookup_maybe:
+  en: "%{count} to confirm"
+  zh-CN: "%{count} 个等你确认"
+  zh-TW: "%{count} 個等你確認"
+  ja: "確認待ち %{count} 件"
+  ko: "확인 대기 %{count}개"
 batch.all:
   en: Select all
   zh-CN: 全选这些

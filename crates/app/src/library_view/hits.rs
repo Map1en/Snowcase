@@ -70,6 +70,7 @@ impl LibraryView {
             .child(self.measure_width(cx))
             .child(
                 v_virtual_list(cx.entity(), "asset-hits", Rc::new(sizes), move |this, range, _, cx| {
+                    this.show_rows(range.clone(), cx);
                     let store = this.store.read(cx);
                     let Some(library) = store.snapshot() else {
                         return Vec::new();
