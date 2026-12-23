@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use snowcase_formats::FileKind;
-use snowcase_store::{BlobId, ConditionId, FacetKey, FacetNode, FolderId, Item, ItemFile, ItemId, NodeTag, RootId, Tag, TagId};
+use snowcase_store::{BlobId, ConditionId, FacetKey, FacetNode, FolderId, Item, ItemFile, ItemId, NodeTag, ProjectId, RootId, Tag, TagId};
 
 use super::conditions::Wanted;
 use super::{LicenseCondition, Snapshot, shown_name};
@@ -29,6 +29,8 @@ pub struct Filter {
     pub unlinked: bool,
     pub maybe_on_booth: bool,
     pub attribute: Option<(FacetKey, String)>,
+    pub project: Option<ProjectId>,
+    pub unused: bool,
     pub license: Vec<LicenseCondition>,
     pub conditions: Vec<ConditionId>,
 }
@@ -152,6 +154,8 @@ impl Snapshot {
             && (!filter.maybe_on_booth || self.may_be_on_booth(item.id))
             && filter.shop.as_ref().is_none_or(|shop| facts.shop.as_ref() == Some(shop))
             && filter.tag.is_none_or(|tag| facts.all_tags.contains(&tag))
+            && filter.project.is_none_or(|project| self.uses(item.id).iter().any(|used| used.project == project))
+            && (!filter.unused || self.usage_is_known() && self.is_unused(item.id))
             && filter.attribute.as_ref().is_none_or(|wanted| facts.attributes.contains(wanted))
             && self.license_fit(item.id, filter).is_some()
             && self.words_fit(item, wanted)

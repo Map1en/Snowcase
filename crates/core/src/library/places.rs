@@ -142,7 +142,11 @@ impl Library {
         if self.overlaps_root(dir, Some(root)) {
             return Ok(false);
         }
+        let old = self.snapshot.catalog.roots.iter().find(|known| known.id == root).map(|known| known.path.clone());
         self.store.set_root_path(root, path)?;
+        if let Some(old) = old {
+            self.move_projects(&old, dir)?;
+        }
         self.moved_roots.insert(root);
         let roots = self.store.load_roots()?;
         Arc::make_mut(&mut self.snapshot).catalog.roots = roots;

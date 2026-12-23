@@ -129,3 +129,43 @@ fn tools_list_what_extracted_copies_take_up_and_open_the_item(cx: &mut TestAppCo
     assert!(exists(window, "detail", cx));
     view.read_with(cx, |shell, _| assert_eq!(shell.page, Page::Library));
 }
+
+#[gpui_kit::test]
+fn projects_are_added_from_a_folder_and_show_what_they_use(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::scanned(2);
+    let unity = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = unity.path().join("Mafuyu").join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("ProjectSettings/ProjectVersion.txt", "m_EditorVersion: 2022.3.22f1");
+    let guid = fixtures::asset_guid("Assets/Shop/Outfit00/Outfit00.prefab");
+    write("Assets/a.prefab.meta", &format!("fileFormatVersion: 2\nguid: {guid}\n"));
+    let (window, _) = open(cx, |window, cx| cx.new(|cx| Shell::new(Ok(library), None, window, cx)));
+    click(window, "nav-tools", cx);
+    let empty = tempfile::tempdir().unwrap();
+    for (folder, found) in [(empty.path(), false), (unity.path(), true)] {
+        let folder = folder.to_path_buf();
+        click(window, "add-projects", cx);
+        cx.simulate_path_prompt_response(move |_| Some(vec![folder]));
+        assert_eq!(exists(window, ("project", 1usize), cx), found);
+    }
+
+    click(window, ("project", 1usize), cx);
+    assert!(exists(window, "active-filter-project", cx));
+    assert!(exists(window, ("asset", 0usize), cx) && !exists(window, ("asset", 1usize), cx));
+    click(window, ("asset", 0usize), cx);
+    assert!(exists(window, ("used-in", 1usize), cx));
+    click(window, "more-filters", cx);
+    click(window, "filter-unused", cx);
+    assert!(exists(window, ("asset", 0usize), cx) && !exists(window, ("asset", 1usize), cx));
+
+    click(window, "nav-tools", cx);
+    click(window, ("forget-project", 1usize), cx);
+    assert!(!exists(window, ("project", 1usize), cx));
+    click(window, "nav-library", cx);
+    click(window, "undo", cx);
+    click(window, "nav-tools", cx);
+    assert!(exists(window, ("project", 1usize), cx));
+}

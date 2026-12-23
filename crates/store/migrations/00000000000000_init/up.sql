@@ -125,6 +125,12 @@ CREATE TABLE item_folder (
 );
 CREATE INDEX item_folder_folder ON item_folder(folder_id);
 
+CREATE TABLE project (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    path TEXT NOT NULL UNIQUE,
+    hidden BOOLEAN NOT NULL DEFAULT 0
+);
+
 CREATE TABLE condition (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
     kind TEXT NOT NULL,

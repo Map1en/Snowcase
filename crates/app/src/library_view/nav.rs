@@ -396,7 +396,7 @@ impl LibraryView {
     }
 }
 
-pub(crate) fn folder_name(path: &str) -> String {
+pub fn folder_name(path: &str) -> String {
     Path::new(path)
         .file_name()
         .map_or_else(|| path.to_owned(), |name| name.to_string_lossy().into_owned())

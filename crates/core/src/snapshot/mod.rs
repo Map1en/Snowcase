@@ -2,10 +2,11 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use snowcase_store::{Blob, BlobId, BlobLocation, Catalog, Facet, FacetKey, FacetNode, FacetOrigin, Folder, FolderId, Item, ItemFile, ItemId, LocationState, NodeTag, PackageKey, Root, RootId, Tag, TagId};
+use snowcase_store::{Blob, BlobId, BlobLocation, Catalog, Facet, FacetKey, FacetNode, FacetOrigin, Folder, FolderId, Item, ItemFile, ItemId, LocationState, NodeTag, PackageKey, Project, Root, RootId, Tag, TagId};
 
 use facts::facts_of;
 
+use crate::ingest::project::ProjectScan;
 use crate::library::Edit;
 use crate::lookup::{Lookup, LookupState, LookupSummary, Status};
 
@@ -17,6 +18,7 @@ mod index;
 mod licenses;
 mod packages;
 mod pictures;
+mod projects;
 mod query;
 mod tags;
 
@@ -28,6 +30,8 @@ pub use licenses::{ItemLicense, LicenseCondition, LicenseMarks, Tone};
 pub(crate) use licenses::{Licenses, record};
 pub use packages::PackageSummary;
 pub use pictures::{GalleryPicture, ItemPicture, PictureSource};
+pub use projects::ProjectUse;
+pub(crate) use projects::{ProjectChecks, Uses, find_uses};
 pub use query::{Filter, Hit, Part, Scope, SortKey};
 pub use tags::TagUse;
 
@@ -99,6 +103,10 @@ pub struct Snapshot {
     pub(crate) gallery_dir: PathBuf,
     pub(crate) gallery: Arc<HashMap<u64, Vec<GalleryPicture>>>,
     pub(crate) last_edit: Option<Edit>,
+    pub(crate) projects: Arc<Vec<Project>>,
+    pub(crate) project_scans: Arc<HashMap<String, Arc<ProjectScan>>>,
+    pub(crate) uses: Arc<Uses>,
+    pub(crate) project_checks: Option<Arc<ProjectChecks>>,
     index: index::Index,
 }
 
@@ -119,6 +127,10 @@ impl Snapshot {
             gallery_dir: PathBuf::new(),
             gallery: Arc::default(),
             last_edit: None,
+            projects: Arc::default(),
+            project_scans: Arc::default(),
+            uses: Arc::default(),
+            project_checks: None,
             index: index::Index::default(),
         }
     }

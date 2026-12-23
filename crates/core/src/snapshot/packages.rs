@@ -4,6 +4,7 @@ use std::sync::Arc;
 use snowcase_store::{BlobId, FacetKey, ItemFile, ItemId, PackageKey, ScannedPackage};
 
 use super::Snapshot;
+use crate::ingest::project::parse_guid;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PackageSummary {
@@ -15,6 +16,7 @@ pub struct PackageSummary {
     pub(crate) lower: Vec<String>,
     pub previews: Vec<Option<String>>,
     pub(crate) face: Option<(String, String)>,
+    pub(crate) guids: Vec<u128>,
 }
 
 const SHOP_SHARE: f64 = 0.6;
@@ -60,6 +62,7 @@ impl PackageSummary {
                     .filter_map(|asset| Some((asset.path.clone(), asset.preview.clone()?)))
                     .min_by_key(|(path, _)| (path.chars().count(), path.clone()));
                 Self {
+                    guids: assets.iter().filter(|asset| asset.is_file).filter_map(|asset| parse_guid(&asset.guid)).collect(),
                     face,
                     files: files.len(),
                     root: roots

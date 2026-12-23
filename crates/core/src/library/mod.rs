@@ -15,12 +15,14 @@ mod jobs;
 mod lookup;
 mod pictures;
 mod places;
+mod projects;
 mod scanning;
 mod undo;
 
 pub use backup::{Export, finish_export};
 pub use edit::{Picture, StorePage};
 pub use jobs::{Done, Outcome, Task, Work, run};
+pub use projects::{ProjectChanges, changed_projects};
 pub use places::{FoundAgain, LooseFile, below, check_loose, comparable, find_moved, share_found};
 pub use pictures::{NewPicture, folder_size, prepare_picture};
 pub use scanning::ScanReport;
@@ -41,6 +43,7 @@ pub struct Library {
     repaint: HashSet<PackageKey>,
     moved_roots: HashSet<RootId>,
     steps: Vec<undo::Step>,
+    uses_basis: Option<u64>,
 }
 
 impl Library {
@@ -54,21 +57,25 @@ impl Library {
         let opened = Cache::open(dir).and_then(|mut cache| {
             let packages = cache.load_packages()?;
             let gallery = cache.load_gallery()?;
+            let project_scans = cache.load_projects()?;
             let pictures = cache.load_pictures()?;
             let licenses = cache.load_licenses()?;
             let shortcuts = cache.load_shortcuts()?;
             let lookups = cache.load_lookups()?;
-            Ok((cache, packages, gallery, pictures, licenses, shortcuts, lookups))
+            Ok((cache, project_scans, packages, gallery, pictures, licenses, shortcuts, lookups))
         });
-        let (cache, packages, gallery, pictures, scanned_licenses, shortcuts, lookups) = match opened {
+        let (cache, project_scans, packages, gallery, pictures, scanned_licenses, shortcuts, lookups) = match opened {
             Ok(opened) => opened,
             Err(_) => {
                 Cache::remove(dir)?;
-                (Cache::open(dir)?, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
+                (Cache::open(dir)?, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
             }
         };
         let mut snapshot = Snapshot::new(catalog);
         snapshot.conditions = Arc::new(store.load_conditions()?.into_iter().filter_map(Condition::restore).collect());
+        snapshot.projects = Arc::new(store.load_projects()?);
+        snapshot.project_scans =
+            Arc::new(project_scans.into_iter().map(projects::restore).map(|scan| (scan.path.clone(), Arc::new(scan))).collect());
         snapshot.media_dir = dir.join(MEDIA);
         snapshot.thumbs_dir = dir.join(THUMBS);
         snapshot.gallery_dir = dir.join(GALLERY);
@@ -121,6 +128,7 @@ impl Library {
             repaint: HashSet::new(),
             moved_roots: HashSet::new(),
             steps: Vec::new(),
+            uses_basis: None,
         })
     }
 

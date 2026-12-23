@@ -22,6 +22,7 @@ pub struct Shell {
     page: Page,
     store: Entity<LibraryStore>,
     settings: settings::Settings,
+    no_projects_found: bool,
     library_view: Entity<LibraryView>,
 }
 
@@ -39,10 +40,12 @@ impl Shell {
             }
             store
         });
+        cx.observe(&store, |_, _, cx| cx.notify()).detach();
         Self {
             page: Page::Library,
             store: store.clone(),
             settings: settings::Settings::default(),
+            no_projects_found: false,
             library_view: cx.new(|cx| LibraryView::new(store, window, cx)),
         }
     }

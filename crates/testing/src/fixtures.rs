@@ -1,3 +1,5 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use fake::Fake;
 use fake::faker::lorem::en::Word;
 use fake::faker::name::ja_jp::FirstName;
@@ -55,10 +57,16 @@ pub fn unitypackage_with_previews(paths: &[&str]) -> Vec<u8> {
     package_with(paths, Some(PREVIEW))
 }
 
+pub fn asset_guid(path: &str) -> String {
+    let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
+    format!("{:032x}", hasher.finish())
+}
+
 fn package_with(paths: &[&str], preview: Option<&[u8]>) -> Vec<u8> {
     let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
-    for (n, path) in paths.iter().enumerate() {
-        let guid = format!("{n:032x}");
+    for path in paths {
+        let guid = asset_guid(path);
         let members = [("pathname", path.as_bytes()), ("asset", b"data".as_slice())];
         for (name, data) in members.into_iter().chain(preview.map(|bytes| ("preview.png", bytes))) {
             let mut header = tar::Header::new_gnu();

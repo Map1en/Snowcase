@@ -1,6 +1,7 @@
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use futures::StreamExt;
@@ -9,7 +10,8 @@ use gpui_kit::*;
 use snowcase_core::{RootId, StoreError};
 use snowcase_core::ingest::names::CodePage;
 use snowcase_core::ingest::scan::{read_root, readable};
-use snowcase_core::library::{Library, Outcome, check_loose, finish_export, ScanReport, Work, run};
+use snowcase_core::ingest::project::{ReadError, read_project};
+use snowcase_core::library::{Library, Outcome, changed_projects, check_loose, finish_export, ScanReport, Work, run};
 use snowcase_core::snapshot::Snapshot;
 
 mod lookup;
@@ -26,6 +28,7 @@ pub enum Stage {
     #[default]
     Files,
     Packages,
+    Projects,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -45,6 +48,7 @@ pub struct Progress {
 struct Background {
     progress: Progress,
     cancelled: bool,
+    stop: Arc<AtomicBool>,
     again: bool,
     wake: Option<oneshot::Sender<()>>,
     task: Option<Task<()>>,
@@ -121,6 +125,7 @@ impl LibraryStore {
         self.jobs = Some(jobs);
         self._writer = Some(cx.background_spawn(async move {
             library.check_thumbs();
+            library.refresh_uses();
             while let Some(job) = queue.next().await {
                 job(&mut library);
             }
@@ -384,7 +389,9 @@ impl LibraryStore {
                 let listed = this.update(cx, |this, cx| this.change(cx, |library| Ok(library.pending_contents())));
                 if let Ok(listed) = listed {
                     let packages = listed.await.unwrap_or_default();
-                    run_stage(&this, cx, Stage::Packages, packages).await;
+                    if run_stage(&this, cx, Stage::Packages, packages).await {
+                        read_projects(&this, cx).await;
+                    }
                 }
             }
             finish(&this, cx);
@@ -395,6 +402,7 @@ impl LibraryStore {
     pub fn pause_background(&mut self, cx: &mut Context<Self>) {
         if self.background.progress.running {
             self.background.progress.paused = true;
+            self.background.stop.store(true, Ordering::Relaxed);
             cx.notify();
         }
     }
@@ -405,6 +413,7 @@ impl LibraryStore {
             progress.since = Some((cx.background_executor().now(), progress.bytes_done));
         }
         progress.paused = false;
+        self.background.stop.store(false, Ordering::Relaxed);
         if let Some(wake) = self.background.wake.take() {
             wake.send(()).ok();
         }
@@ -414,6 +423,7 @@ impl LibraryStore {
     pub fn cancel_background(&mut self, cx: &mut Context<Self>) {
         self.background.cancelled = true;
         self.resume_background(cx);
+        self.background.stop.store(true, Ordering::Relaxed);
     }
 
     pub fn change<T, F>(&mut self, cx: &mut Context<Self>, change: F) -> Task<Option<T>>
@@ -489,6 +499,86 @@ impl LibraryStore {
     }
 }
 
+fn next_step(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, stage: Stage) -> Step {
+    this.update(cx, |this, _| {
+        let background = &mut this.background;
+        if background.cancelled {
+            Step::Stop
+        } else if background.progress.paused {
+            let (wake, waiting) = oneshot::channel();
+            background.wake = Some(wake);
+            Step::Wait(waiting)
+        } else if stage != Stage::Files && background.again {
+            Step::Stop
+        } else {
+            Step::Go
+        }
+    })
+    .unwrap_or(Step::Stop)
+}
+
+async fn read_projects(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp) {
+    let listed = this.update(cx, |this, cx| this.change(cx, |library| Ok(library.known_projects())));
+    let Ok(listed) = listed else {
+        return;
+    };
+    let known = listed.await.unwrap_or_default();
+    if known.is_empty() {
+        return;
+    }
+    let changes = cx.background_spawn(async move { changed_projects(known) }).await;
+    let changed = changes.changed.clone();
+    let noted = this.update(cx, |this, cx| this.change(cx, move |library| library.note_project_changes(&changes)));
+    if let Ok(noted) = noted {
+        noted.await;
+    }
+    if changed.is_empty() {
+        return;
+    }
+    this.update(cx, |this, cx| {
+        let progress = &mut this.background.progress;
+        progress.stage = Stage::Projects;
+        progress.done = 0;
+        progress.total = changed.len();
+        cx.notify();
+    })
+    .ok();
+    let mut left = VecDeque::from(changed);
+    while let Some(project) = left.pop_front() {
+        match next_step(this, cx, Stage::Projects) {
+            Step::Go => {}
+            Step::Wait(waiting) => {
+                waiting.await.ok();
+                left.push_front(project);
+                continue;
+            }
+            Step::Stop => break,
+        }
+        let stop = this.update(cx, |this, _| this.background.stop.clone()).unwrap_or_default();
+        let path = project.clone();
+        let read = cx.background_spawn(async move { read_project(&path, &stop) }).await;
+        if matches!(read, Err(ReadError::Stopped)) {
+            left.push_front(project);
+            continue;
+        }
+        let saved = this.update(cx, |this, cx| {
+            let progress = &mut this.background.progress;
+            progress.done += 1;
+            match read {
+                Ok(scan) => Some(this.change(cx, move |library| library.save_project_scan(scan))),
+                Err(ReadError::Unreadable(error)) => {
+                    progress.failures.push((project.to_string_lossy().into_owned(), error));
+                    None
+                }
+                Err(ReadError::Stopped) => None,
+            }
+        });
+        if let Ok(Some(saved)) = saved {
+            saved.await;
+        }
+    }
+}
+
 async fn run_stage(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, stage: Stage, mut work: Vec<Work>) -> bool {
     this.update(cx, |this, cx| {
         work.retain(|item| !this.scanning.offline.iter().any(|(_, root)| item.path.starts_with(root)));
@@ -505,21 +595,7 @@ async fn run_stage(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, stage: St
     let mut batch: Vec<Outcome> = Vec::new();
     for item in work {
         loop {
-            let step = this
-                .update(cx, |this, _| {
-                    let background = &mut this.background;
-                    if background.cancelled || (stage == Stage::Packages && background.again) {
-                        Step::Stop
-                    } else if background.progress.paused {
-                        let (wake, waiting) = oneshot::channel();
-                        background.wake = Some(wake);
-                        Step::Wait(waiting)
-                    } else {
-                        Step::Go
-                    }
-                })
-                .unwrap_or(Step::Stop);
-            match step {
+            match next_step(this, cx, stage) {
                 Step::Go => break,
                 Step::Wait(waiting) => {
                     flush(this, cx, &mut batch).await;

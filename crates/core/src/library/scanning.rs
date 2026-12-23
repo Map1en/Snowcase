@@ -8,6 +8,7 @@ use snowcase_store::{
 };
 
 use super::Library;
+use super::places::{below, comparable};
 use crate::ingest::group::PlannedFile;
 use crate::ingest::names::{CodePage, version_of};
 use crate::ingest::scan::{self, ArchiveCache, FoundFile, KnownFile, RootScan, WalkError};
@@ -345,6 +346,9 @@ impl Library {
         let touched: Vec<ItemId> = touched.into_iter().collect();
         self.refresh_items(&touched)?;
         self.adopt_loose()?;
+        self.note_projects(&root, &report.unity_projects, |path| {
+            walk.errors.iter().map(|error| comparable(&error.rel_path)).any(|dir| dir.is_empty() || path == dir || below(path, &dir).is_some())
+        })?;
         Ok(report)
     }
 }

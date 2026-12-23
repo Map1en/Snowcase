@@ -1,3 +1,4 @@
+DROP TABLE project;
 DROP TABLE condition;
 DROP TABLE item_folder;
 DROP TABLE folder;

@@ -16,7 +16,7 @@ use diesel::sql_types::{BigInt, Text};
 use diesel::sqlite::{Sqlite, SqliteConnection};
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 
-pub use cache::{Cache, PackageKey, ScannedLicense, ScannedPackage, ScannedPicture, ScannedShortcut, StoredLookup, StoredPicture};
+pub use cache::{Cache, PackageKey, ScannedLicense, ScannedPackage, ScannedPicture, ScannedShortcut, StoredLookup, StoredPicture, StoredProject};
 pub use model::*;
 use schema::*;
 
@@ -251,6 +251,29 @@ impl Store {
 
     pub fn load_conditions(&mut self) -> Result<Vec<StoredCondition>> {
         Ok(condition::table.order(condition::id).select(StoredCondition::as_select()).load(&mut self.conn)?)
+    }
+
+    pub fn load_projects(&mut self) -> Result<Vec<Project>> {
+        Ok(project::table.order(project::path).select(Project::as_select()).load(&mut self.conn)?)
+    }
+
+    pub fn save_project(&mut self, path: &str, hidden: bool) -> Result<()> {
+        let changed = diesel::update(project::table.filter(project::path.eq(path))).set(project::hidden.eq(hidden)).execute(&mut self.conn)?;
+        if changed == 0 {
+            diesel::insert_into(project::table).values((project::path.eq(path), project::hidden.eq(hidden))).execute(&mut self.conn)?;
+        }
+        Ok(())
+    }
+
+    pub fn move_project(&mut self, id: ProjectId, path: &str) -> Result<()> {
+        diesel::delete(project::table.filter(project::path.eq(path)).filter(project::id.ne(id))).execute(&mut self.conn)?;
+        diesel::update(project::table.find(id)).set(project::path.eq(path)).execute(&mut self.conn)?;
+        Ok(())
+    }
+
+    pub fn delete_project(&mut self, id: ProjectId) -> Result<()> {
+        diesel::delete(project::table.find(id)).execute(&mut self.conn)?;
+        Ok(())
     }
 
     pub fn save_condition(&mut self, id: Option<ConditionId>, kind: ConditionKind, name: &str, rule: &str) -> Result<ConditionId> {

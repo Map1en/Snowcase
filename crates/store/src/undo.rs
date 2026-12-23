@@ -5,9 +5,9 @@ use diesel::sqlite::SqliteConnection;
 
 use crate::{Result, Store};
 
-const TABLES: [&str; 14] = [
+const TABLES: [&str; 15] = [
     "media", "item", "item_source", "root", "blob", "blob_location", "item_file", "facet", "item_image", "tag", "node_tag", "folder",
-    "item_folder", "condition",
+    "item_folder", "condition", "project",
 ];
 
 #[derive(QueryableByName)]

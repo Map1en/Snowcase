@@ -23,12 +23,13 @@ use gpui_kit::*;
 use snowcase_core::ingest::files::{collect_files, inspect_file};
 use snowcase_core::library::{Edit, Library, below, comparable};
 use snowcase_core::snapshot::{Filter, Part, Scope, SortKey};
-use snowcase_core::{FacetKey, FacetNode, FolderId, ItemId, StoreError, TagId};
+use snowcase_core::{FacetKey, FacetNode, ProjectId, FolderId, ItemId, StoreError, TagId};
 
 use crate::i18n::{Locale, tr};
 use crate::library_store::{LibraryChanged, LibraryStore};
 use crate::utils::prefs;
 
+pub(crate) use nav::folder_name as project_name;
 pub(crate) use widgets::format_size;
 pub(crate) use detail::{BoothStatus, TreeNode, answer_label, item_label};
 
@@ -561,6 +562,7 @@ impl LibraryView {
         };
         let known = |(key, value): &(FacetKey, String)| library.attribute_values(*key).any(|known| known == value);
         self.filter.attribute = self.filter.attribute.take().filter(known);
+        self.filter.project = self.filter.project.filter(|project| library.project(*project).is_some());
         self.rows = library
             .query(&self.filter, self.sort)
             .into_iter()
@@ -641,6 +643,15 @@ impl LibraryView {
             .ok();
         })
         .detach();
+    }
+
+    pub fn show_project(&mut self, project: ProjectId, window: &mut Window, cx: &mut Context<Self>) {
+        let selected = self.selected;
+        self.reset(window, cx);
+        self.selected = selected;
+        self.filter.project = Some(project);
+        self.show_note(window, cx);
+        self.refresh(cx);
     }
 
     pub fn show_item(&mut self, id: ItemId, window: &mut Window, cx: &mut Context<Self>) {

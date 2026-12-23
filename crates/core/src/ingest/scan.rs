@@ -102,6 +102,9 @@ pub fn walk(root: &Path) -> Walk {
                     continue;
                 }
             };
+            if metadata.is_dir() && is_system_folder(&name) {
+                continue;
+            }
             if metadata.is_dir() {
                 if is_unity_project(&entry.path()) {
                     walk.unity_projects.push(rel_path);
@@ -130,7 +133,11 @@ pub fn walk(root: &Path) -> Walk {
     walk
 }
 
-fn is_unity_project(dir: &Path) -> bool {
+pub fn is_system_folder(name: &str) -> bool {
+    ["$recycle.bin", "system volume information"].contains(&name.to_lowercase().as_str())
+}
+
+pub fn is_unity_project(dir: &Path) -> bool {
     dir.join("Assets").is_dir() && dir.join("ProjectSettings").join("ProjectVersion.txt").is_file()
 }
 

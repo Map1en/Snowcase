@@ -911,6 +911,84 @@ attribute.value:
   zh-TW: 內容，按 Enter
   ja: 内容を入力して Enter
   ko: 값 입력 후 Enter
+project.title:
+  en: Unity projects
+  zh-CN: Unity 工程
+  zh-TW: Unity 工程
+  ja: Unity プロジェクト
+  ko: Unity 프로젝트
+project.add:
+  en: Add…
+  zh-CN: 添加…
+  zh-TW: 新增…
+  ja: 追加…
+  ko: 추가…
+project.about:
+  en: Shows which items were imported into which project. Projects are only read, never changed. Pick a folder that holds several projects to add them all.
+  zh-CN: 看哪些商品导入过哪个工程。只读取，不改动工程。选一个装着好几个工程的文件夹，可以一次都加进来。
+  zh-TW: 看哪些商品匯入過哪個工程。只讀取，不改動工程。選一個裝著好幾個工程的資料夾，可以一次都加進來。
+  ja: どの商品をどのプロジェクトに入れたかがわかります。読むだけで変更はしません。複数のプロジェクトが入ったフォルダーを選ぶとまとめて追加できます。
+  ko: 어떤 상품을 어떤 프로젝트에 가져왔는지 보여 줍니다. 읽기만 하고 변경하지 않습니다. 여러 프로젝트가 든 폴더를 고르면 한꺼번에 추가됩니다.
+project.none_found:
+  en: No Unity project in that folder
+  zh-CN: 那个文件夹里没有 Unity 工程
+  zh-TW: 那個資料夾裡沒有 Unity 工程
+  ja: そのフォルダーに Unity プロジェクトはありません
+  ko: 그 폴더에 Unity 프로젝트가 없습니다
+project.unread:
+  en: Not read yet
+  zh-CN: 还没读
+  zh-TW: 還沒讀
+  ja: 未読み込み
+  ko: 아직 읽지 않음
+project.forget:
+  en: Take off the list
+  zh-CN: 从列表去掉
+  zh-TW: 從清單去掉
+  ja: 一覧から外す
+  ko: 목록에서 제거
+project.used_in:
+  en: Used in
+  zh-CN: 用在
+  zh-TW: 用在
+  ja: 使用先
+  ko: 사용처
+project.matched:
+  en: "%{matched} of %{total} files, %{path}"
+  zh-CN: "%{total} 个文件里有 %{matched} 个，%{path}"
+  zh-TW: "%{total} 個檔案裡有 %{matched} 個，%{path}"
+  ja: "%{total} ファイル中 %{matched} 件、%{path}"
+  ko: "파일 %{total}개 중 %{matched}개, %{path}"
+filter.unused:
+  en: In no project
+  zh-CN: 没用过的
+  zh-TW: 沒用過的
+  ja: 未使用
+  ko: 사용 안 함
+status.projects:
+  en: "Reading Unity projects %{done} / %{total}"
+  zh-CN: "读取 Unity 工程 %{done} / %{total}"
+  zh-TW: "讀取 Unity 工程 %{done} / %{total}"
+  ja: "Unity プロジェクトを読み込み中 %{done} / %{total}"
+  ko: "Unity 프로젝트 읽는 중 %{done} / %{total}"
+undo.project:
+  en: Unity projects
+  zh-CN: Unity 工程
+  zh-TW: Unity 工程
+  ja: Unity プロジェクト
+  ko: Unity 프로젝트
+filter.unused_tip:
+  en: Items whose packages are in none of the projects. Available once every project has been read.
+  zh-CN: 包里的文件没出现在任何工程里的商品。所有工程都读完才能用。
+  zh-TW: 包裡的檔案沒出現在任何工程裡的商品。所有工程都讀完才能用。
+  ja: パッケージの中身がどのプロジェクトにもない商品。全プロジェクトを読み終えると使えます。
+  ko: 패키지 파일이 어떤 프로젝트에도 없는 상품. 모든 프로젝트를 읽은 뒤 사용할 수 있습니다.
+project.gone:
+  en: Folder not found
+  zh-CN: 文件夹不在了
+  zh-TW: 資料夾不在了
+  ja: フォルダーが見つかりません
+  ko: 폴더를 찾을 수 없음
 batch.all:
   en: Select all
   zh-CN: 全选这些

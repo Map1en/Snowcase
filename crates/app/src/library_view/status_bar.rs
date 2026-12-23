@@ -49,6 +49,7 @@ impl LibraryView {
         let background = progress.running.then(|| {
             let mut label = match progress.stage {
                 Stage::Files => tr!(cx, "status.background", done = progress.done, total = progress.total).to_string(),
+                Stage::Projects => tr!(cx, "status.projects", done = progress.done, total = progress.total).to_string(),
                 Stage::Packages => {
                     let size = |bytes: u64| format_size(i64::try_from(bytes).unwrap_or(i64::MAX));
                     let mut label =
@@ -202,6 +203,7 @@ impl LibraryView {
                     Edit::Picture => tr!(cx, "undo.picture"),
                     Edit::Booth => tr!(cx, "undo.booth"),
                     Edit::Root => tr!(cx, "undo.root"),
+                    Edit::Project => tr!(cx, "undo.project"),
                 };
                 Button::new("undo")
                     .outline()

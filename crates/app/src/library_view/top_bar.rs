@@ -7,6 +7,7 @@ use gpui_kit::*;
 
 use crate::i18n::tr;
 use crate::library_view::detail::ATTRIBUTE_ROWS;
+use crate::library_view::nav::folder_name;
 use crate::library_view::*;
 
 impl LibraryView {
@@ -16,6 +17,12 @@ impl LibraryView {
 
     fn toggle_maybe(&mut self, cx: &mut Context<Self>) {
         self.filter.maybe_on_booth = !self.filter.maybe_on_booth;
+        self.refresh(cx);
+    }
+
+    fn toggle_unused(&mut self, cx: &mut Context<Self>) {
+        self.filter.unused = !self.filter.unused;
+        self.filter.project = None;
         self.refresh(cx);
     }
 
@@ -38,7 +45,9 @@ impl LibraryView {
                         .child(Select::new(state).id(id).placeholder(label).cleanable(true).small())
                 })
         };
-        let count = active.len() + self.filter.license.len() + usize::from(self.filter.unlinked) + usize::from(self.filter.maybe_on_booth) + usize::from(self.filter.attribute.is_some());
+        let count = active.len() + self.filter.license.len() + usize::from(self.filter.unlinked) + usize::from(self.filter.maybe_on_booth) + usize::from(self.filter.attribute.is_some())
+            + usize::from(self.filter.project.is_some())
+            + usize::from(self.filter.unused);
         let filter_label = if count == 0 {
             tr!(cx, "filter.more")
         } else {
@@ -143,6 +152,28 @@ impl LibraryView {
                                     this.refresh(cx);
                                 }))
                         }))
+                        .children(self.filter.project.map(|project| {
+                            let name = self.store.read(cx).snapshot().and_then(|library| library.project(project)).map(|project| folder_name(&project.path));
+                            Button::new("active-filter-project")
+                                .compact()
+                                .small()
+                                .primary()
+                                .label(format!("{}: {}  ×", tr!(cx, "project.used_in"), name.unwrap_or_default()))
+                                .tooltip(tr!(cx, "action.remove"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.filter.project = None;
+                                    this.refresh(cx);
+                                }))
+                        }))
+                        .children(self.filter.unused.then(|| {
+                            Button::new("active-filter-unused")
+                                .compact()
+                                .small()
+                                .primary()
+                                .label(format!("{}  ×", tr!(cx, "filter.unused")))
+                                .tooltip(tr!(cx, "action.remove"))
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_unused(cx)))
+                        }))
                         .children(self.filter.maybe_on_booth.then(|| {
                             Button::new("active-filter-maybe")
                                 .compact()
@@ -199,6 +230,18 @@ impl LibraryView {
                                 .selected(self.filter.maybe_on_booth)
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_maybe(cx))),
                         )
+                        .when(self.store.read(cx).snapshot().is_some_and(|library| library.projects().next().is_some()), |this| {
+                            this.child(
+                                Button::new("filter-unused")
+                                    .ghost()
+                                    .small()
+                                    .label(tr!(cx, "filter.unused"))
+                                    .selected(self.filter.unused)
+                                    .disabled(!self.filter.unused && self.store.read(cx).snapshot().is_none_or(|library| !library.usage_is_known()))
+                                    .tooltip(tr!(cx, "filter.unused_tip"))
+                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_unused(cx))),
+                            )
+                        })
                         .child(
                             Button::new("license-filter-toggle")
                                 .ghost()

@@ -24,6 +24,7 @@ use snowcase_core::library::Edit;
 
 use crate::i18n::tr;
 use crate::library_view::*;
+use crate::library_view::nav::folder_name;
 use crate::library_view::widgets::*;
 
 pub(crate) const DETAIL_WIDTH: f32 = 380.;
@@ -183,6 +184,26 @@ impl LibraryView {
                 );
             }
             rows = rows.child(attribute_row(tr!(cx, label), cell, theme));
+        }
+        let uses = library.uses(id);
+        if !uses.is_empty() {
+            let mut cell = h_flex().flex_1().min_w_0().flex_wrap().gap_1().items_center();
+            for used in uses {
+                let Some(project) = library.project(used.project) else {
+                    continue;
+                };
+                let id = project.id;
+                cell = cell.child(
+                    Button::new(("used-in", id.0 as usize))
+                        .ghost()
+                        .compact()
+                        .small()
+                        .label(folder_name(&project.path))
+                        .tooltip(tr!(cx, "project.matched", matched = used.matched, total = used.total, path = project.path))
+                        .on_click(cx.listener(move |this, _, window, cx| this.show_project(id, window, cx))),
+                );
+            }
+            rows = rows.child(attribute_row(tr!(cx, "project.used_in"), cell, theme));
         }
         if let Some(summary) = self.license_summary(id, library, cx) {
             rows = rows.child(attribute_row(tr!(cx, "license.label"), summary, theme));

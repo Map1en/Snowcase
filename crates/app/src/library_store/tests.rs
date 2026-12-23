@@ -190,6 +190,32 @@ fn background_progress_does_not_announce_a_new_library_for_every_file(cx: &mut T
 }
 
 #[gpui_kit::test]
+fn pausing_holds_even_when_the_work_is_due_to_start_over(cx: &mut TestAppContext) {
+    let (store, _dirs) = scanned(2, cx);
+    let organized = store.update(cx, |store, cx| {
+        store.change(cx, |library| {
+            let files: Vec<_> = library.pending_files().into_iter().map(snowcase_core::library::run).collect();
+            library.apply_work(&files)
+        })
+    });
+    cx.run_until_parked();
+    cx.foreground_executor().block_on(organized).unwrap();
+
+    store.update(cx, |store, cx| {
+        store.start_background(cx);
+        store.start_background(cx);
+        store.pause_background(cx);
+    });
+    cx.run_until_parked();
+    let paused = progress(&store, cx);
+    assert_eq!((paused.stage, paused.done, paused.paused, paused.running), (Stage::Packages, 0, true, true));
+
+    store.update(cx, |store, cx| store.resume_background(cx));
+    cx.run_until_parked();
+    assert_eq!(pending(&store, cx), 0);
+}
+
+#[gpui_kit::test]
 fn new_files_are_organized_before_the_remaining_packages_are_read(cx: &mut TestAppContext) {
     let (Fixture { library, dir: _dir }, assets) = fixtures::scanned(2);
     let store = cx.new(|cx| LibraryStore::new(Ok(library), cx));

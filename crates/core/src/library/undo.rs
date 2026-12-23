@@ -25,6 +25,7 @@ pub enum Edit {
     Picture,
     Booth,
     Root,
+    Project,
 }
 
 pub(super) struct Step {
@@ -79,7 +80,7 @@ impl Library {
         snapshot.facts = fresh.facts;
         snapshot.conditions = Arc::new(conditions.into_iter().filter_map(crate::snapshot::Condition::restore).collect());
         snapshot.reindex();
-        Ok(())
+        self.reload_projects()
     }
 
     fn trash_days(&self) -> Vec<(u64, PathBuf)> {

@@ -71,6 +71,15 @@ diesel::table! {
 }
 
 diesel::table! {
+    project_scan (path) {
+        path -> Text,
+        stamp -> BigInt,
+        unity -> Nullable<Text>,
+        guids -> Binary,
+    }
+}
+
+diesel::table! {
     lookup (item_id) {
         item_id -> BigInt,
         title -> Text,
@@ -105,6 +114,14 @@ pub struct StoredPicture {
     pub hash: Option<String>,
     pub mime: Option<String>,
     pub missing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredProject {
+    pub path: String,
+    pub stamp: i64,
+    pub unity: Option<String>,
+    pub guids: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,6 +223,12 @@ impl Cache {
                  mime TEXT,
                  missing BOOLEAN NOT NULL,
                  PRIMARY KEY (page, position)
+             );
+             CREATE TABLE IF NOT EXISTS project_scan (
+                 path TEXT PRIMARY KEY NOT NULL,
+                 stamp BIGINT NOT NULL,
+                 unity TEXT,
+                 guids BLOB NOT NULL
              );
              CREATE TABLE IF NOT EXISTS lookup (
                  item_id BIGINT PRIMARY KEY NOT NULL,
@@ -385,6 +408,34 @@ impl Cache {
             .into_iter()
             .map(|(fingerprint, member, thumb)| ScannedPicture { key: PackageKey { fingerprint, member }, thumb })
             .collect())
+    }
+
+    pub fn save_project(&mut self, scan: &StoredProject) -> Result<()> {
+        diesel::replace_into(project_scan::table)
+            .values((
+                project_scan::path.eq(&scan.path),
+                project_scan::stamp.eq(scan.stamp),
+                project_scan::unity.eq(&scan.unity),
+                project_scan::guids.eq(&scan.guids),
+            ))
+            .execute(&mut self.conn)?;
+        Ok(())
+    }
+
+    pub fn move_project(&mut self, from: &str, to: &str) -> Result<()> {
+        self.forget_project(to)?;
+        diesel::update(project_scan::table.find(from)).set(project_scan::path.eq(to)).execute(&mut self.conn)?;
+        Ok(())
+    }
+
+    pub fn forget_project(&mut self, path: &str) -> Result<()> {
+        diesel::delete(project_scan::table.find(path)).execute(&mut self.conn)?;
+        Ok(())
+    }
+
+    pub fn load_projects(&mut self) -> Result<Vec<StoredProject>> {
+        let rows: Vec<(String, i64, Option<String>, Vec<u8>)> = project_scan::table.order(project_scan::path).load(&mut self.conn)?;
+        Ok(rows.into_iter().map(|(path, stamp, unity, guids)| StoredProject { path, stamp, unity, guids }).collect())
     }
 
     pub fn save_lookup(&mut self, stored: &StoredLookup) -> Result<()> {

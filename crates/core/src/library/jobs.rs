@@ -137,7 +137,7 @@ fn read_limited(file: File, member: Option<&str>, limit: u64) -> std::io::Result
 }
 
 impl Library {
-    fn present_paths(&self) -> HashMap<BlobId, PathBuf> {
+    pub(super) fn present_paths(&self) -> HashMap<BlobId, PathBuf> {
         let mut present: HashMap<BlobId, PathBuf> = HashMap::new();
         for location in &self.snapshot.catalog.locations {
             if location.state == LocationState::Present {

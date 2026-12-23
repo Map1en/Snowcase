@@ -129,6 +129,14 @@ diesel::table! {
 }
 
 diesel::table! {
+    project (id) {
+        id -> BigInt,
+        path -> Text,
+        hidden -> Bool,
+    }
+}
+
+diesel::table! {
     root (id) {
         id -> BigInt,
         path -> Text,
@@ -167,6 +175,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     item_source,
     media,
     node_tag,
+    project,
     root,
     tag,
 );

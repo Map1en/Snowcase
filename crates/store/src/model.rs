@@ -32,7 +32,7 @@ macro_rules! id_type {
     )*};
 }
 
-id_type!(ItemId, SourceId, RootId, BlobId, LocationId, FacetId, TagId, NodeTagId, FolderId, ConditionId);
+id_type!(ItemId, SourceId, RootId, BlobId, LocationId, FacetId, TagId, NodeTagId, FolderId, ConditionId, ProjectId);
 
 #[derive(Debug, thiserror::Error)]
 #[error("unknown {kind} value {value:?}")]
@@ -367,4 +367,12 @@ pub struct Catalog {
     pub node_tags: Vec<NodeTag>,
     pub folders: Vec<Folder>,
     pub item_folders: Vec<ItemFolder>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Queryable, Selectable)]
+#[diesel(table_name = project, check_for_backend(Sqlite))]
+pub struct Project {
+    pub id: ProjectId,
+    pub path: String,
+    pub hidden: bool,
 }
