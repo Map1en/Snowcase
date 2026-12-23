@@ -70,7 +70,7 @@ impl LibraryView {
             return true;
         }
         if !std::mem::replace(&mut self.closing, true) {
-            let written = self.store.update(cx, |store, cx| store.change(cx, |_| Ok(())));
+            let written = self.store.update(cx, |store, cx| store.settled(cx));
             cx.spawn_in(window, async move |_, cx| {
                 written.await;
                 cx.update(|window, _| window.remove_window()).ok();

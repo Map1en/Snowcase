@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+chrono = { workspace = true }
 futures = { workspace = true }
 snowcase-booth = { workspace = true }
 snowcase-core = { workspace = true }

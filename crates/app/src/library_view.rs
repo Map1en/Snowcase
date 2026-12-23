@@ -578,6 +578,24 @@ impl LibraryView {
         self.pick_filter(FilterField::Tag, None, window, cx);
     }
 
+    pub fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.unsaved_notes.clear();
+        self.select(None, window, cx);
+        self.filter = Filter::default();
+        self.search.update(cx, |input, cx| input.set_value("", window, cx));
+        for (_, select) in &self.selects {
+            select.update(cx, |select, cx| select.set_selected_index(None, window, cx));
+        }
+        self.chosen.clear();
+        self.open_hits.clear();
+        self.draft = None;
+        self.editing_conditions = false;
+        self.disk = None;
+        self.tag_manager = None;
+        self.viewer = None;
+        self.refresh(cx);
+    }
+
     pub(crate) fn select(&mut self, id: Option<ItemId>, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected != id {
             if let Some(shown) = self.selected {

@@ -120,14 +120,18 @@ impl LibraryView {
             PictureSource::Store { .. } => ImageOrigin::Store,
             PictureSource::Found => ImageOrigin::User,
         };
+        let epoch = self.store.read(cx).epoch();
         let read = cx.background_spawn(async move { read_picture(path) });
         cx.spawn(async move |this, cx| {
             let read = read.await;
             this.update(cx, |this, cx| match read {
-                Ok(picture) => this.change(cx, move |library| match as_cover {
-                    true => library.choose_cover(item, &picture, origin),
-                    false => library.keep_picture(item, &picture.full, origin),
-                }),
+                Ok(picture) => {
+                    let write = move |library: &mut Library| match as_cover {
+                        true => library.choose_cover(item, &picture, origin),
+                        false => library.keep_picture(item, &picture.full, origin),
+                    };
+                    this.store.update(cx, |store, cx| store.change_unless_restored(epoch, write, cx)).detach();
+                }
                 Err(error) => {
                     if let Some(viewer) = &mut this.viewer {
                         viewer.error = Some(error);
@@ -147,6 +151,7 @@ impl LibraryView {
     }
 
     fn pick_pictures(&mut self, item: ItemId, cx: &mut Context<Self>) {
+        let epoch = self.store.read(cx).epoch();
         let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {
@@ -160,7 +165,8 @@ impl LibraryView {
                     viewer.unreadable = bad.len();
                 }
                 if !good.is_empty() {
-                    this.change(cx, move |library| library.add_pictures(item, &good));
+                    let write = move |library: &mut Library| library.add_pictures(item, &good);
+                    this.store.update(cx, |store, cx| store.change_unless_restored(epoch, write, cx)).detach();
                 }
                 cx.notify();
             })

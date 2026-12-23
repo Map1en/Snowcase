@@ -6961,6 +6961,7 @@ dependencies = [
 name = "snowcase"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "futures",
  "gpui-kit",
  "rust-i18n",

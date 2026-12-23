@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use snowcase_store::{Cache, ItemId, PackageKey, Store, StoreError};
@@ -9,12 +9,14 @@ use crate::ingest::scan::ArchiveCache;
 use crate::ingest::vn3::PARSER_VERSION;
 use crate::snapshot::{Condition, GalleryPicture, Licenses, PackageSummary, Snapshot, record};
 
+mod backup;
 mod edit;
 mod jobs;
 mod lookup;
 mod pictures;
 mod scanning;
 
+pub use backup::{Export, finish_export};
 pub use edit::{Picture, StorePage};
 pub use jobs::{Done, Outcome, Task, Work, run};
 pub use pictures::{NewPicture, folder_size, prepare_picture};
@@ -27,6 +29,7 @@ const GALLERY: &str = "gallery";
 pub const DEFAULT_FOLDER: &str = "Default";
 
 pub struct Library {
+    dir: PathBuf,
     store: Store,
     cache: Cache,
     snapshot: Arc<Snapshot>,
@@ -97,8 +100,11 @@ impl Library {
                 .map(|scanned| (scanned.key, scanned.booth_id.and_then(|id| u64::try_from(id).ok())))
                 .collect(),
         );
-        snapshot.lookups = Arc::new(lookups.into_iter().filter_map(lookup::restore).collect());
+        let lookups = lookups.into_iter().filter_map(lookup::restore);
+        let current = lookups.filter(|(id, state)| snapshot.item(*id).is_some_and(|item| item.title == state.title)).collect();
+        snapshot.lookups = Arc::new(current);
         Ok(Self {
+            dir: dir.to_path_buf(),
             store,
             cache,
             snapshot: Arc::new({

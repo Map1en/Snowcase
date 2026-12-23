@@ -61,7 +61,11 @@ fn main() {
                 if smoke {
                     window.on_next_frame(|_, cx| cx.quit());
                 }
-                cx.new(|cx| Shell::new(Library::open(&library_dir), (!smoke).then(BoothAccess::online), window, cx))
+                cx.new(|cx| {
+                    let shell = Shell::new(Library::open(&library_dir), (!smoke).then(BoothAccess::online), window, cx);
+                    shell.set_home(library_dir, cx);
+                    shell
+                })
             })
             .expect("failed to open the main window");
         });

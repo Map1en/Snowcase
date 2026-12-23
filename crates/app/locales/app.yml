@@ -581,6 +581,66 @@ settings.clear_detail:
   zh-TW: 封面、自己加的圖和點過「保留」的圖不動。小圖會在背景重新產生，要把包重讀一遍；BOOTH 圖再看時重新下載。
   ja: カバー、自分で追加した画像、保存した画像は残ります。小さな画像はパッケージを読み直して作り直し、BOOTH の画像は見るときに再ダウンロードします。
   ko: 커버, 직접 추가한 이미지, 보관한 이미지는 그대로입니다. 작은 미리보기는 패키지를 다시 읽어 만들고, BOOTH 이미지는 볼 때 다시 내려받습니다.
+error.not_a_backup:
+  en: This file is not a Snowcase backup
+  zh-CN: 这个文件不是 Snowcase 的备份
+  zh-TW: 這個檔案不是 Snowcase 的備份
+  ja: Snowcase のバックアップではありません
+  ko: Snowcase 백업 파일이 아닙니다
+backup.title:
+  en: Backups
+  zh-CN: 备份
+  zh-TW: 備份
+  ja: バックアップ
+  ko: 백업
+backup.about:
+  en: One is made every day and the last 10 are kept. An export also holds covers and your pictures.
+  zh-CN: 每天自动备份一次，留最近 10 份。导出的文件里还有封面和你加的图。
+  zh-TW: 每天自動備份一次，留最近 10 份。匯出的檔案裡還有封面和你加的圖。
+  ja: 毎日 1 回自動で作り、最近の 10 件を残します。書き出したファイルにはカバーと追加した画像も入ります。
+  ko: 매일 한 번 자동으로 만들고 최근 10개를 보관합니다. 내보낸 파일에는 커버와 추가한 이미지도 들어갑니다.
+backup.export:
+  en: Export…
+  zh-CN: 导出…
+  zh-TW: 匯出…
+  ja: 書き出す…
+  ko: 내보내기…
+backup.from_file:
+  en: Restore from a file…
+  zh-CN: 从文件恢复…
+  zh-TW: 從檔案還原…
+  ja: ファイルから復元…
+  ko: 파일에서 복원…
+backup.restore:
+  en: Restore
+  zh-CN: 恢复
+  zh-TW: 還原
+  ja: 復元
+  ko: 복원
+backup.confirm:
+  en: "Go back to %{name}?"
+  zh-CN: "恢复到 %{name} 吗？"
+  zh-TW: "還原到 %{name} 嗎？"
+  ja: "%{name} に戻しますか？"
+  ko: "%{name}(으)로 되돌릴까요?"
+backup.confirm_detail:
+  en: Changes made since then are replaced. The library as it is now is backed up first and shows up in this list, so you can come back to it. Your asset files are not touched.
+  zh-CN: 那之后的改动会被替换。现在的库会先备份一份，列在这里，随时可以再恢复回来。磁盘上的资产文件不动。
+  zh-TW: 那之後的改動會被取代。現在的庫會先備份一份，列在這裡，隨時可以再還原回來。磁碟上的資產檔案不動。
+  ja: それ以降の変更は置き換わります。今のライブラリは先にバックアップしてこの一覧に残すので、いつでも戻せます。ディスク上のファイルはそのままです。
+  ko: 그 이후의 변경은 대체됩니다. 지금 라이브러리는 먼저 백업되어 이 목록에 남으므로 언제든 되돌릴 수 있습니다. 디스크의 파일은 그대로입니다.
+backup.restored:
+  en: "Restored %{name}"
+  zh-CN: "已恢复到 %{name}"
+  zh-TW: "已還原到 %{name}"
+  ja: "%{name} に戻しました"
+  ko: "%{name}(으)로 복원했습니다"
+backup.exported:
+  en: "Exported to %{path}"
+  zh-CN: "已导出到 %{path}"
+  zh-TW: "已匯出到 %{path}"
+  ja: "%{path} に書き出しました"
+  ko: "%{path}(으)로 내보냈습니다"
 batch.all:
   en: Select all
   zh-CN: 全选这些

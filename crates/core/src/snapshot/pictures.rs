@@ -52,6 +52,10 @@ impl Snapshot {
         self.booth_id(id).is_none_or(|page| self.gallery.contains_key(&page))
     }
 
+    pub fn library_dir(&self) -> PathBuf {
+        self.media_dir.parent().map(PathBuf::from).unwrap_or_default()
+    }
+
     pub fn cache_dirs(&self) -> [PathBuf; 2] {
         [self.thumbs_dir.clone(), self.gallery_dir.clone()]
     }

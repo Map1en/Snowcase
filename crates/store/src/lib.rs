@@ -39,9 +39,46 @@ pub enum StoreError {
     NewerLibrary(Vec<String>),
     #[error("the library path is not valid UTF-8: {0}")]
     NonUtf8Path(PathBuf),
+    #[error("the file is not a Snowcase backup")]
+    NotABackup,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Backup {
+    pub made_at: i64,
+    pub path: PathBuf,
+    pub size: u64,
+}
+
+pub fn list_backups(dir: &Path) -> Vec<Backup> {
+    let files = fs::read_dir(dir.join(BACKUPS)).into_iter().flatten().flatten();
+    let mut backups: Vec<Backup> = files
+        .filter_map(|file| {
+            let name = file.file_name();
+            let made_at = name.to_str()?.strip_prefix("library.")?.strip_suffix(".bak")?.parse().ok()?;
+            Some(Backup { made_at, path: file.path(), size: file.metadata().ok()?.len() })
+        })
+        .collect();
+    backups.sort_by_key(|backup| std::cmp::Reverse(backup.made_at));
+    backups
 }
 
 pub type Result<T, E = StoreError> = std::result::Result<T, E>;
+
+#[derive(QueryableByName)]
+struct Applied {
+    #[diesel(sql_type = BigInt)]
+    applied: i64,
+}
+
+pub fn is_library(path: &Path) -> bool {
+    let Some(mut conn) = path.to_str().and_then(|url| SqliteConnection::establish(url).ok()) else {
+        return false;
+    };
+    diesel::sql_query("SELECT COUNT(*) AS applied FROM __diesel_schema_migrations, (SELECT COUNT(id) FROM item)")
+        .get_result::<Applied>(&mut conn)
+        .is_ok_and(|row| row.applied > 0)
+}
 
 pub struct Store {
     dir: PathBuf,
@@ -101,7 +138,7 @@ impl Store {
         Ok(())
     }
 
-    fn backup(&mut self) -> Result<PathBuf> {
+    pub fn backup(&mut self) -> Result<PathBuf> {
         let dir = self.dir.join(BACKUPS);
         fs::create_dir_all(&dir)?;
         let mut stamp = now_ms();
@@ -110,13 +147,22 @@ impl Store {
             stamp += 1;
             path = dir.join(format!("library.{stamp}.bak"));
         }
-        let target = path
-            .to_str()
-            .ok_or_else(|| StoreError::NonUtf8Path(path.clone()))?;
-        diesel::sql_query("VACUUM INTO ?")
-            .bind::<Text, _>(target)
-            .execute(&mut self.conn)?;
+        let partial = dir.join("library.bak.part");
+        if partial.exists() {
+            fs::remove_file(&partial)?;
+        }
+        let copied = self.copy_to(&partial).and_then(|()| Ok(fs::rename(&partial, &path)?));
+        if let Err(error) = copied {
+            fs::remove_file(&partial).ok();
+            return Err(error);
+        }
         Ok(path)
+    }
+
+    pub fn copy_to(&mut self, path: &Path) -> Result<()> {
+        let target = path.to_str().ok_or_else(|| StoreError::NonUtf8Path(path.to_path_buf()))?;
+        diesel::sql_query("VACUUM INTO ?").bind::<Text, _>(target).execute(&mut self.conn)?;
+        Ok(())
     }
 
     pub fn transaction<T>(&mut self, change: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {

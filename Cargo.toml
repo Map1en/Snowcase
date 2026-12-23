@@ -9,6 +9,7 @@ license = "GPL-3.0-only"
 repository = "https://github.com/Map1en/Snowcase"
 
 [workspace.dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 snowcase-formats = { path = "crates/formats" }
 snowcase-core = { path = "crates/core" }

@@ -61,6 +61,7 @@ pub fn error_message(error: &StoreError, cx: &App) -> SharedString {
         StoreError::Query(detail) => tr!(cx, "error.query", detail = detail),
         StoreError::Migration(detail) => tr!(cx, "error.migration", detail = detail),
         StoreError::NewerLibrary(_) => tr!(cx, "error.newer_library"),
+        StoreError::NotABackup => tr!(cx, "error.not_a_backup"),
         StoreError::NonUtf8Path(path) => tr!(cx, "error.non_utf8_path", path = path.display()),
     }
 }

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
@@ -8,7 +8,7 @@ use gpui_kit::*;
 use snowcase_core::{RootId, StoreError};
 use snowcase_core::ingest::names::CodePage;
 use snowcase_core::ingest::scan::{read_root, readable};
-use snowcase_core::library::{Library, Outcome, ScanReport, Work, run};
+use snowcase_core::library::{Library, Outcome, finish_export, ScanReport, Work, run};
 use snowcase_core::snapshot::Snapshot;
 
 mod lookup;
@@ -68,6 +68,7 @@ impl EventEmitter<LibraryChanged> for LibraryStore {}
 
 pub struct LibraryStore {
     snapshot: Option<Arc<Snapshot>>,
+    home: Option<PathBuf>,
     scanning: Scanning,
     error: Option<StoreError>,
     jobs: Option<mpsc::UnboundedSender<Job>>,
@@ -76,47 +77,58 @@ pub struct LibraryStore {
     shown: u64,
     background: Background,
     lookups: lookup::Lookups,
+    epoch: u64,
+    restoring: bool,
     _writer: Option<Task<()>>,
 }
 
 impl LibraryStore {
     pub fn new(library: Result<Library, StoreError>, cx: &mut Context<Self>) -> Self {
+        let mut store = Self {
+            snapshot: None,
+            home: None,
+            scanning: Scanning::default(),
+            error: None,
+            jobs: None,
+            pending: 0,
+            sent: 0,
+            shown: 0,
+            background: Background::default(),
+            lookups: lookup::Lookups::default(),
+            epoch: 0,
+            restoring: false,
+            _writer: None,
+        };
         match library {
-            Ok(mut library) => {
-                let snapshot = library.snapshot();
-                let (jobs, mut queue) = mpsc::unbounded::<Job>();
-                let writer = cx.background_spawn(async move {
-                    library.check_thumbs();
-                    while let Some(job) = queue.next().await {
-                        job(&mut library);
-                    }
-                });
-                Self {
-                    snapshot: Some(snapshot),
-                    scanning: Scanning::default(),
-                    error: None,
-                    jobs: Some(jobs),
-                    pending: 0,
-                    sent: 0,
-                    shown: 0,
-                    background: Background::default(),
-                    lookups: lookup::Lookups::default(),
-                    _writer: Some(writer),
-                }
-            }
-            Err(error) => Self {
-                snapshot: None,
-                scanning: Scanning::default(),
-                error: Some(error),
-                jobs: None,
-                pending: 0,
-                sent: 0,
-                shown: 0,
-                background: Background::default(),
-                lookups: lookup::Lookups::default(),
-                _writer: None,
-            },
+            Ok(library) => store.hold(library, cx),
+            Err(error) => store.error = Some(error),
         }
+        store
+    }
+
+    fn hold(&mut self, mut library: Library, cx: &mut Context<Self>) {
+        self.snapshot = Some(library.snapshot());
+        self.error = None;
+        let (jobs, mut queue) = mpsc::unbounded::<Job>();
+        self.jobs = Some(jobs);
+        self._writer = Some(cx.background_spawn(async move {
+            library.check_thumbs();
+            while let Some(job) = queue.next().await {
+                job(&mut library);
+            }
+        }));
+    }
+
+    pub fn set_home(&mut self, dir: PathBuf) {
+        self.home = Some(dir);
+    }
+
+    pub fn library_dir(&self) -> Option<PathBuf> {
+        self.snapshot().map(Snapshot::library_dir).or_else(|| self.home.clone())
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.epoch
     }
 
     pub fn snapshot(&self) -> Option<&Snapshot> {
@@ -153,7 +165,12 @@ impl LibraryStore {
 
     pub fn scan(&mut self, new_root: Option<PathBuf>, cx: &mut Context<Self>) {
         let has_roots = self.snapshot().is_some_and(|library| !library.roots().is_empty());
-        if self.scanning.running || (new_root.is_none() && !has_roots) {
+        if self.scanning.running {
+            return;
+        }
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |now| i64::try_from(now.as_millis()).unwrap_or(i64::MAX));
+        self.change(cx, move |library| library.back_up_if_due(now)).detach();
+        if new_root.is_none() && !has_roots {
             return;
         }
         self.scanning.running = true;
@@ -223,6 +240,59 @@ impl LibraryStore {
         .detach();
     }
 
+    pub fn restore(&mut self, source: PathBuf, cx: &mut Context<Self>) -> Task<Result<(), StoreError>> {
+        if self.jobs.is_none() {
+            return self.open_from_backup(source, cx);
+        }
+        self.background = Background::default();
+        self.lookups.forget_progress();
+        let restored = self.write(cx, move |library| Ok(library.restore(&source)));
+        self.restoring = true;
+        cx.spawn(async move |this, cx| {
+            let restored = restored.await.unwrap_or(Err(StoreError::NotABackup));
+            this.update(cx, |this, cx| {
+                this.restoring = false;
+                this.epoch += 1;
+                this.scan(None, cx);
+                if !this.scanning.running {
+                    this.start_background(cx);
+                }
+            })
+            .ok();
+            restored
+        })
+    }
+
+    fn open_from_backup(&mut self, source: PathBuf, cx: &mut Context<Self>) -> Task<Result<(), StoreError>> {
+        let Some(home) = self.home.clone() else {
+            return Task::ready(Err(StoreError::NotABackup));
+        };
+        let opened = cx.background_spawn(async move { Library::open_from_backup(&home, &source) });
+        cx.spawn(async move |this, cx| {
+            let library = opened.await?;
+            this.update(cx, |this, cx| {
+                this.hold(library, cx);
+                cx.emit(LibraryChanged);
+                this.scan(None, cx);
+                cx.notify();
+            })
+            .ok();
+            Ok(())
+        })
+    }
+
+    pub fn settled(&mut self, cx: &mut Context<Self>) -> Task<Option<()>> {
+        self.write(cx, |_| Ok(()))
+    }
+
+    pub fn export(&mut self, target: PathBuf, cx: &mut Context<Self>) -> Task<Result<(), StoreError>> {
+        let started = self.change(cx, |library| Ok(library.start_export()));
+        cx.background_spawn(async move {
+            let export = started.await.unwrap_or(Err(StoreError::NotABackup))?;
+            Ok(finish_export(&export, &target)?)
+        })
+    }
+
     pub fn start_background(&mut self, cx: &mut Context<Self>) {
         if self.background.progress.running {
             self.background.again = true;
@@ -276,6 +346,29 @@ impl LibraryStore {
     }
 
     pub fn change<T, F>(&mut self, cx: &mut Context<Self>, change: F) -> Task<Option<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Library) -> Result<T, StoreError> + Send + 'static,
+    {
+        if self.restoring {
+            return Task::ready(None);
+        }
+        self.write(cx, change)
+    }
+
+    pub fn change_unless_restored<T: Send + 'static>(
+        &mut self,
+        epoch: u64,
+        write: impl FnOnce(&mut Library) -> Result<T, StoreError> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) -> Task<Option<T>> {
+        if epoch != self.epoch {
+            return Task::ready(None);
+        }
+        self.change(cx, write)
+    }
+
+    fn write<T, F>(&mut self, cx: &mut Context<Self>, change: F) -> Task<Option<T>>
     where
         T: Send + 'static,
         F: FnOnce(&mut Library) -> Result<T, StoreError> + Send + 'static,

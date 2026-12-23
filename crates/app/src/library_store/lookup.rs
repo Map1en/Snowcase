@@ -64,6 +64,16 @@ pub(super) struct Lookups {
     task: Option<Task<()>>,
 }
 
+impl Lookups {
+    pub(super) fn forget_progress(&mut self) {
+        self.task = None;
+        self.wake = None;
+        self.again = false;
+        self.failed.clear();
+        self.progress = LookupProgress::default();
+    }
+}
+
 fn today() -> String {
     let days = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() / 86_400;
     days.to_string()
@@ -100,11 +110,12 @@ impl LibraryStore {
             let (cover, small) = cover_pictures(&access.fetch, &listing.images)?;
             Ok::<_, String>((StorePage::new(&listing.item, &listing.images), cover, small))
         });
+        let epoch = self.epoch;
         cx.spawn(async move |this, cx| {
             let (page, cover, small) = fetched.await?;
             let written = this
                 .update(cx, |this, cx| {
-                    this.change(cx, move |library| library.link_booth(id, &page, cover.as_ref(), small.as_ref()))
+                    this.change_unless_restored(epoch, move |library| library.link_booth(id, &page, cover.as_ref(), small.as_ref()), cx)
                 })
                 .map_err(|error| error.to_string())?;
             written.await.ok_or_else(|| "the library could not be written".to_owned())
@@ -138,10 +149,11 @@ impl LibraryStore {
         write: impl FnOnce(&mut Library, T) -> Result<(), StoreError> + Send + 'static,
         cx: &mut Context<Self>,
     ) -> Task<Result<(), String>> {
+        let epoch = self.epoch;
         cx.spawn(async move |this, cx| {
             let fetched = fetched.await?;
             let written = this
-                .update(cx, |this, cx| this.change(cx, move |library| write(library, fetched)))
+                .update(cx, |this, cx| this.change_unless_restored(epoch, move |library| write(library, fetched), cx))
                 .map_err(|error| error.to_string())?;
             written.await.ok_or_else(|| "the library could not be written".to_owned())
         })

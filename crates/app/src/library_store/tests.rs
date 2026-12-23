@@ -260,3 +260,28 @@ fn a_source_folder_removed_during_a_scan_stays_removed(cx: &mut TestAppContext) 
         assert_eq!((library.roots().len(), library.items().len()), (0, 0));
     });
 }
+
+#[gpui_kit::test]
+fn edits_made_during_a_restore_do_not_reach_the_restored_library(cx: &mut TestAppContext) {
+    let Fixture { mut library, dir } = fixtures::library(5, 3);
+    library.back_up_if_due(i64::MAX).unwrap();
+    let source = snowcase_core::list_backups(dir.path())[0].path.clone();
+    let store = cx.new(|cx| LibraryStore::new(Ok(library), cx));
+    let id = first_item(&store, cx);
+    let before = tags(&store, id, cx);
+
+    let (restored, epoch) = store.update(cx, |store, cx| {
+        let epoch = store.epoch();
+        let restored = store.restore(source, cx);
+        store.change(cx, move |library| library.tag(&item_node(id), "meanwhile")).detach();
+        (restored, epoch)
+    });
+    cx.run_until_parked();
+    cx.foreground_executor().block_on(restored).unwrap();
+    store.update(cx, |store, cx| {
+        store.change_unless_restored(epoch, move |library| library.tag(&item_node(id), "read before"), cx).detach();
+    });
+    cx.run_until_parked();
+
+    assert_eq!(tags(&store, id, cx), before);
+}
