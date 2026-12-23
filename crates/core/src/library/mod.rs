@@ -17,6 +17,7 @@ mod pictures;
 mod places;
 mod projects;
 mod scanning;
+mod tidy;
 mod undo;
 
 pub use backup::{Export, finish_export};
@@ -26,6 +27,7 @@ pub use projects::{ProjectChanges, changed_projects};
 pub use places::{FoundAgain, LooseFile, below, check_loose, comparable, find_moved, share_found};
 pub use pictures::{NewPicture, folder_size, prepare_picture};
 pub use scanning::ScanReport;
+pub use tidy::{ItemMove, MoveLog, Moved, TidyPlan};
 pub use undo::Edit;
 
 const MEDIA: &str = "media";

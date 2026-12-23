@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,6 +15,7 @@ use snowcase_core::library::{Library, Outcome, changed_projects, check_loose, co
 use snowcase_core::snapshot::Snapshot;
 
 mod lookup;
+mod tidy;
 mod watch;
 
 pub use lookup::{BoothAccess, Halt};
@@ -88,6 +89,7 @@ pub struct LibraryStore {
     background: Background,
     lookups: lookup::Lookups,
     watching: watch::Watching,
+    tidying: tidy::Tidying,
     epoch: u64,
     restoring: bool,
     _writer: Option<Task<()>>,
@@ -107,6 +109,7 @@ impl LibraryStore {
             background: Background::default(),
             lookups: lookup::Lookups::default(),
             watching: watch::Watching::default(),
+            tidying: tidy::Tidying::default(),
             epoch: 0,
             restoring: false,
             _writer: None,
@@ -214,12 +217,13 @@ impl LibraryStore {
                 .filter(|(root, _)| only.as_ref().is_none_or(|only| only.contains(&root.id)))
                 .map(|(root, _)| (root.id, PathBuf::from(&root.path)))
                 .collect();
-            Ok((roots, library.archive_cache()))
+            let shops: HashMap<PathBuf, HashSet<String>> = roots.iter().map(|(_, root)| (root.clone(), library.shop_folders(root))).collect();
+            Ok((roots, library.archive_cache(), shops))
         });
         cx.spawn(async move |this, cx| {
             let mut report = None;
             let mut checked: Vec<PathBuf> = Vec::new();
-            if let Some((known, cache)) = prepared.await {
+            if let Some((known, cache, shops)) = prepared.await {
                 let listed: Vec<PathBuf> = known.iter().map(|(_, root)| root.clone()).collect();
                 let asked: HashSet<RootId> = known.iter().map(|(root, _)| *root).collect();
                 let (roots, offline) = cx
@@ -249,7 +253,7 @@ impl LibraryStore {
                     .background_spawn(async move {
                         roots
                             .iter()
-                            .map(|root| read_root(root, code_page, &cache))
+                            .map(|root| read_root(root, code_page, &cache, shops.get(root).unwrap_or(&HashSet::new())))
                             .collect::<Vec<_>>()
                     })
                     .await;
@@ -427,6 +431,7 @@ impl LibraryStore {
 
     pub fn cancel_background(&mut self, cx: &mut Context<Self>) {
         self.background.cancelled = true;
+        self.background.again = false;
         self.resume_background(cx);
         self.background.stop.store(true, Ordering::Relaxed);
     }
@@ -649,7 +654,7 @@ fn finish(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp) {
         let progress = &mut this.background.progress;
         progress.running = false;
         progress.paused = false;
-        let again = this.background.again && !this.background.cancelled;
+        let again = this.background.again;
         cx.notify();
         if again {
             this.start_background(cx);

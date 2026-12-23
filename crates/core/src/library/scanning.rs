@@ -63,7 +63,8 @@ impl Library {
     }
 
     pub fn scan_root(&mut self, root: &Path, code_page: CodePage) -> Result<ScanReport, StoreError> {
-        let scan = scan::read_root(root, code_page, &self.archives);
+        let shops = self.shop_folders(root);
+        let scan = scan::read_root(root, code_page, &self.archives, &shops);
         self.apply_scan(scan)
     }
 

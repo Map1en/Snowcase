@@ -427,7 +427,7 @@ fn files_under_a_folder_that_could_not_be_read_are_not_called_missing() {
     let before = files(&fixture.library);
 
     for unread in ["", "Outfit_v1.0"] {
-        let mut scan = scan::read_root(fixture.root(), CodePage::Other, &fixture.library.archives);
+        let mut scan = scan::read_root(fixture.root(), CodePage::Other, &fixture.library.archives, &HashSet::new());
         scan.walk.files.retain(|file| !unread.is_empty() && !file.rel_path.starts_with("Outfit_v1.0/"));
         scan.plan.groups.clear();
         scan.walk.errors.push(WalkError { rel_path: unread.into(), message: "gone".into() });

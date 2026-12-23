@@ -652,6 +652,16 @@ impl Store {
         Ok(())
     }
 
+    pub fn step_aside(&mut self, root: RootId, rel_path: &str) -> Result<()> {
+        diesel::sql_query(
+            "UPDATE blob_location SET rel_path = rel_path || '.missing-' || id WHERE root_id = ?1 AND rel_path = ?2 AND state = 'missing'",
+        )
+        .bind::<BigInt, _>(root.0)
+        .bind::<Text, _>(rel_path)
+        .execute(&mut self.conn)?;
+        Ok(())
+    }
+
     pub fn set_modified(&mut self, id: LocationId, modified_ms: i64) -> Result<()> {
         diesel::update(blob_location::table.find(id)).set(blob_location::modified_ms.eq(modified_ms)).execute(&mut self.conn)?;
         Ok(())

@@ -169,3 +169,37 @@ fn projects_are_added_from_a_folder_and_show_what_they_use(cx: &mut TestAppConte
     click(window, "nav-tools", cx);
     assert!(exists(window, ("project", 1usize), cx));
 }
+
+#[gpui_kit::test]
+fn files_are_sorted_into_folders_after_a_preview_and_moved_back(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, assets) = fixtures::scanned(3);
+    let inside = |folder: &str| {
+        let entries = std::fs::read_dir(assets.path().join(folder)).into_iter().flatten().flatten();
+        let mut names: Vec<String> = entries.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    };
+    let before = inside("");
+    let (window, view) = open(cx, |window, cx| cx.new(|cx| Shell::new(Ok(library), None, window, cx)));
+
+    click(window, "nav-tools", cx);
+    assert!(!exists(window, "tidy-back", cx));
+    click(window, ("tidy-root", 1usize), cx);
+    assert!(exists(window, ("tidy-move", 2usize), cx));
+    click(window, ("tidy-pick", 0usize), cx);
+    assert_eq!(inside(""), before, "a preview moves nothing");
+
+    click(window, "tidy-run", cx);
+    assert_eq!(inside("Shop"), ["Outfit01", "Outfit02"]);
+    assert_eq!(inside("").len(), 2, "the item that was left out is still at the top");
+    assert!(exists(window, "tidy-state", cx) && !exists(window, "tidy-run", cx));
+    view.read_with(cx, |shell, cx| {
+        let store = shell.store.read(cx);
+        assert!(store.can_tidy() && store.tidying().failed.is_empty(), "scans go on afterwards");
+        assert_eq!(store.snapshot().unwrap().items().len(), 3);
+    });
+
+    click(window, "tidy-back", cx);
+    assert_eq!(inside(""), before);
+    assert!(!exists(window, "tidy-back", cx));
+}

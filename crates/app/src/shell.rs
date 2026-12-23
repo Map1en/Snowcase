@@ -9,6 +9,7 @@ use crate::library_store::{BoothAccess, LibraryStore};
 use crate::library_view::LibraryView;
 
 mod settings;
+mod tidy;
 mod tools;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +24,7 @@ pub struct Shell {
     store: Entity<LibraryStore>,
     settings: settings::Settings,
     no_projects_found: bool,
+    tidy: Option<tidy::Preview>,
     library_view: Entity<LibraryView>,
 }
 
@@ -46,6 +48,7 @@ impl Shell {
             store: store.clone(),
             settings: settings::Settings::default(),
             no_projects_found: false,
+            tidy: None,
             library_view: cx.new(|cx| LibraryView::new(store, window, cx)),
         }
     }
@@ -91,6 +94,9 @@ impl Shell {
                 this.page = page;
                 if page == Page::Settings {
                     this.measure_library(cx);
+                }
+                if page == Page::Tools {
+                    this.store.update(cx, |store, cx| store.find_last_moves(cx));
                 }
                 cx.notify();
             }))

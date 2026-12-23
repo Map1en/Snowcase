@@ -43,7 +43,7 @@ impl Library {
     }
 
     fn plan(&self) -> Plan {
-        plan(&self.files, &self.listings, CodePage::SimplifiedChinese)
+        plan(&self.files, &self.listings, &HashSet::new(), CodePage::SimplifiedChinese)
     }
 }
 

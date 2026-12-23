@@ -995,6 +995,108 @@ project.gone:
   zh-TW: 資料夾不在了
   ja: フォルダーが見つかりません
   ko: 폴더를 찾을 수 없음
+tidy.title:
+  en: "Sort files into folders"
+  zh-CN: "把文件整理进文件夹"
+  zh-TW: "把檔案整理進資料夾"
+  ja: "ファイルをフォルダーに整理"
+  ko: "파일을 폴더로 정리"
+tidy.about:
+  en: "Moves the files of each item to shop / item inside the same source folder. You see everything first and can move it back later. File names stay the same, and nothing is overwritten or deleted."
+  zh-CN: "在同一个来源目录里，把每个商品的文件移到「店铺 / 商品名」下面。先看清单再动，之后也能搬回去。文件名不变，不覆盖也不删除文件。"
+  zh-TW: "在同一個來源目錄裡，把每個商品的檔案移到「店鋪 / 商品名」下面。先看清單再動，之後也能搬回去。檔名不變，不覆蓋也不刪除檔案。"
+  ja: "同じ取り込み元フォルダーの中で、各商品のファイルを「ショップ / 商品名」に移します。先に一覧を確認でき、あとで元に戻せます。ファイル名は変わらず、上書きも削除もしません。"
+  ko: "같은 원본 폴더 안에서 각 상품의 파일을 '상점 / 상품명' 아래로 옮깁니다. 먼저 목록을 확인하고 나중에 되돌릴 수 있습니다. 파일 이름은 그대로이며 덮어쓰거나 삭제하지 않습니다."
+tidy.preview:
+  en: "Preview %{folder}…"
+  zh-CN: "看看怎么移：%{folder}…"
+  zh-TW: "看看怎麼移：%{folder}…"
+  ja: "%{folder} を確認…"
+  ko: "%{folder} 미리 보기…"
+tidy.nothing:
+  en: "Nothing to move here"
+  zh-CN: "这里没有要移动的"
+  zh-TW: "這裡沒有要移動的"
+  ja: "移動するものはありません"
+  ko: "옮길 것이 없습니다"
+tidy.summary:
+  en: "%{items} items, %{files} files will move"
+  zh-CN: "会移动 %{items} 个商品，%{files} 个文件"
+  zh-TW: "會移動 %{items} 個商品，%{files} 個檔案"
+  ja: "%{items} 商品、%{files} ファイルを移動します"
+  ko: "상품 %{items}개, 파일 %{files}개를 옮깁니다"
+tidy.from:
+  en: "From: %{folder}"
+  zh-CN: "原来在：%{folder}"
+  zh-TW: "原來在：%{folder}"
+  ja: "元の場所: %{folder}"
+  ko: "원래 위치: %{folder}"
+tidy.top:
+  en: "(top of the source folder)"
+  zh-CN: "（来源目录最外层）"
+  zh-TW: "（來源目錄最外層）"
+  ja: "（取り込み元の直下）"
+  ko: "(원본 폴더 최상위)"
+tidy.no_shop:
+  en: "%{count} items stay: their shop is unknown"
+  zh-CN: "%{count} 个商品不动：不知道是哪家店的"
+  zh-TW: "%{count} 個商品不動：不知道是哪家店的"
+  ja: "%{count} 商品はそのまま: ショップ不明"
+  ko: "상품 %{count}개는 그대로: 상점을 알 수 없음"
+tidy.shared:
+  en: "%{count} items stay: they share files with another item"
+  zh-CN: "%{count} 个商品不动：和别的商品共用文件"
+  zh-TW: "%{count} 個商品不動：和別的商品共用檔案"
+  ja: "%{count} 商品はそのまま: 他の商品とファイルを共有"
+  ko: "상품 %{count}개는 그대로: 다른 상품과 파일을 공유"
+tidy.too_long:
+  en: "%{count} items stay: the new path would be too long for Windows"
+  zh-CN: "%{count} 个商品不动：新路径超过 Windows 的长度限制"
+  zh-TW: "%{count} 個商品不動：新路徑超過 Windows 的長度限制"
+  ja: "%{count} 商品はそのまま: 新しいパスが Windows の上限を超えます"
+  ko: "상품 %{count}개는 그대로: 새 경로가 Windows 길이 제한을 넘음"
+tidy.run:
+  en: "Move %{count} items"
+  zh-CN: "移动 %{count} 个商品"
+  zh-TW: "移動 %{count} 個商品"
+  ja: "%{count} 商品を移動"
+  ko: "상품 %{count}개 옮기기"
+tidy.running:
+  en: "Moving %{done} / %{total}"
+  zh-CN: "正在移动 %{done} / %{total}"
+  zh-TW: "正在移動 %{done} / %{total}"
+  ja: "移動中 %{done} / %{total}"
+  ko: "옮기는 중 %{done} / %{total}"
+tidy.done:
+  en: "Done"
+  zh-CN: "移动好了"
+  zh-TW: "移動好了"
+  ja: "移動しました"
+  ko: "옮겼습니다"
+tidy.failed:
+  en: "Not everything could be moved:"
+  zh-CN: "有些没移动成："
+  zh-TW: "有些沒移動成："
+  ja: "移動できなかったもの:"
+  ko: "옮기지 못한 것:"
+tidy.last:
+  en: "Last sorted %{time}: %{count} items"
+  zh-CN: "上次整理：%{time}，%{count} 个商品"
+  zh-TW: "上次整理：%{time}，%{count} 個商品"
+  ja: "前回の整理: %{time}、%{count} 商品"
+  ko: "마지막 정리: %{time}, 상품 %{count}개"
+tidy.back:
+  en: "Move back"
+  zh-CN: "搬回去"
+  zh-TW: "搬回去"
+  ja: "元に戻す"
+  ko: "되돌리기"
+tidy.forget:
+  en: Keep the files where they are and drop this record
+  zh-CN: 文件留在现在的位置，不再保留这次记录
+  zh-TW: 檔案留在現在的位置，不再保留這次記錄
+  ja: ファイルは今の場所のままにして、この記録を消す
+  ko: 파일은 지금 위치에 두고 이 기록을 지움
 batch.all:
   en: Select all
   zh-CN: 全选这些

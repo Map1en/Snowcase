@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -169,10 +169,10 @@ pub struct RootScan {
     pub fresh: ArchiveCache,
 }
 
-pub fn read_root(root: &Path, code_page: CodePage, cache: &ArchiveCache) -> RootScan {
+pub fn read_root(root: &Path, code_page: CodePage, cache: &ArchiveCache, shops: &HashSet<String>) -> RootScan {
     let walk = walk(root);
     let (listings, fresh) = probe(root, &walk.files, cache);
-    let plan = group::plan(&walk.files, &listings, code_page);
+    let plan = group::plan(&walk.files, &listings, shops, code_page);
     RootScan {
         root: root.to_path_buf(),
         walk,

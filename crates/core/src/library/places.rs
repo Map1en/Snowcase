@@ -144,12 +144,15 @@ impl Library {
         }
         let old = self.snapshot.catalog.roots.iter().find(|known| known.id == root).map(|known| known.path.clone());
         self.store.set_root_path(root, path)?;
-        if let Some(old) = old {
-            self.move_projects(&old, dir)?;
+        if let Some(old) = &old {
+            self.move_projects(old, dir)?;
         }
         self.moved_roots.insert(root);
         let roots = self.store.load_roots()?;
         Arc::make_mut(&mut self.snapshot).catalog.roots = roots;
+        if let Some(old) = old {
+            self.follow_root(&old, path)?;
+        }
         Ok(true)
     }
 
@@ -249,7 +252,7 @@ impl Library {
         self.pictures_changed(&touched.into_iter().collect::<Vec<_>>(), &unused)
     }
 
-    fn refresh_locations(&mut self, changed: Vec<LocationId>) -> Result<(), StoreError> {
+    pub(super) fn refresh_locations(&mut self, changed: Vec<LocationId>) -> Result<(), StoreError> {
         let catalog = &self.snapshot.catalog;
         let blobs: Vec<BlobId> =
             catalog.locations.iter().filter(|location| changed.contains(&location.id)).map(|location| location.blob_id).collect();

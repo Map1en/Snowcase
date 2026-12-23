@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use snowcase_formats::{ArchiveEntry, FileKind};
 
@@ -32,6 +32,7 @@ type Overlap<'a> = HashMap<usize, (u64, Vec<(usize, &'a str)>)>;
 struct Unit {
     name: String,
     is_dir: bool,
+    sorted: bool,
     files: Vec<usize>,
 }
 
@@ -47,7 +48,7 @@ fn is_signal(path: &str) -> bool {
     SIGNALS.contains(&extension(path).as_str())
 }
 
-fn units(files: &[FoundFile]) -> Vec<Unit> {
+fn units(files: &[FoundFile], shops: &HashSet<String>) -> Vec<Unit> {
     let mut direct: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     let mut subdirs: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (ix, file) in files.iter().enumerate() {
@@ -66,24 +67,27 @@ fn units(files: &[FoundFile]) -> Vec<Unit> {
         }
     }
     let mut units = Vec::new();
-    split("", files, &direct, &subdirs, &mut units);
+    split("", files, shops, &direct, &subdirs, &mut units);
     units
 }
 
 fn split(
     dir: &str,
     files: &[FoundFile],
+    shops: &HashSet<String>,
     direct: &BTreeMap<&str, Vec<usize>>,
     subdirs: &BTreeMap<&str, Vec<&str>>,
     units: &mut Vec<Unit>,
 ) {
     let here = direct.get(dir).map(Vec::as_slice).unwrap_or_default();
     let archives = here.iter().filter(|ix| files[**ix].kind == FileKind::Archive).count();
-    if !dir.is_empty() && archives < 2 {
+    let sorted = dir.rsplit_once('/').is_some_and(|(shop, _)| shops.contains(&shop.to_lowercase()));
+    if !dir.is_empty() && (archives < 2 || sorted) && !shops.contains(&dir.to_lowercase()) {
         let prefix = format!("{dir}/");
         units.push(Unit {
             name: file_name(dir).to_owned(),
             is_dir: true,
+            sorted,
             files: (0..files.len()).filter(|ix| files[*ix].rel_path.starts_with(&prefix)).collect(),
         });
         return;
@@ -92,13 +96,14 @@ fn split(
         units.push(Unit {
             name: file_name(&files[*ix].rel_path).to_owned(),
             is_dir: false,
+            sorted: false,
             files: vec![*ix],
         });
     }
     let mut children = subdirs.get(dir).cloned().unwrap_or_default();
     children.sort();
     for child in children {
-        split(child, files, direct, subdirs, units);
+        split(child, files, shops, direct, subdirs, units);
     }
 }
 
@@ -126,6 +131,7 @@ impl Sets {
 pub fn plan(
     files: &[FoundFile],
     listings: &HashMap<String, Vec<ArchiveEntry>>,
+    shops: &HashSet<String>,
     code_page: CodePage,
 ) -> Plan {
     let display: Vec<Option<String>> = files
@@ -133,7 +139,7 @@ pub fn plan(
         .map(|file| repair_mojibake(file_name(&file.rel_path), code_page))
         .collect();
     let shown = |ix: usize| display[ix].clone().unwrap_or_else(|| file_name(&files[ix].rel_path).to_owned());
-    let units = units(files);
+    let units = units(files, shops);
     let unit_of: HashMap<usize, usize> = units
         .iter()
         .enumerate()
@@ -228,6 +234,7 @@ pub fn plan(
             versions.entry(sets.find(unit)).or_insert(version);
         }
     }
+    let mut sorted: HashSet<usize> = units.iter().enumerate().filter(|(_, u)| u.sorted).map(|(unit, _)| sets.find(unit)).collect();
     let mut by_key: HashMap<String, Vec<usize>> = HashMap::new();
     for (unit, name) in names.iter().enumerate() {
         let Some(key) = name_key(name) else {
@@ -238,16 +245,20 @@ pub fn plan(
         let candidates = by_key.entry(key).or_default();
         let other = candidates.iter().map(|c| sets.find(*c)).find(|other| {
             *other == root
-                || match (&mine, versions.get(other)) {
-                    (Some(a), Some(b)) => a == b,
-                    _ => true,
-                }
+                || !(sorted.contains(other) && sorted.contains(&root))
+                    && match (&mine, versions.get(other)) {
+                        (Some(a), Some(b)) => a == b,
+                        _ => true,
+                    }
         });
         match other {
             Some(other) if other == root => {}
             Some(other) => {
                 let version = versions.get(&other).cloned().or(mine);
                 sets.union(other, root);
+                if sorted.contains(&other) || sorted.contains(&root) {
+                    sorted.insert(sets.find(root));
+                }
                 if let Some(version) = version {
                     versions.insert(sets.find(root), version);
                 }

@@ -155,6 +155,7 @@ impl Shell {
             .p_6()
             .child(div().text_lg().font_semibold().child(tr!(cx, "nav.tools")))
             .child(self.render_projects(cx))
+            .child(self.render_tidy(cx))
             .child(div().pt_4().text_sm().font_semibold().child(tr!(cx, "tools.copies")))
             .child(div().id("copies-about").test_support().pb_2().text_sm().text_color(theme.muted_foreground).child(about))
             .children(rows)
