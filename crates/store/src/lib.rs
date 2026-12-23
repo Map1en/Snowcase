@@ -700,6 +700,25 @@ impl Store {
         Ok(())
     }
 
+    pub fn move_tags_into_archive(&mut self, item: ItemId, copy: BlobId, archive: BlobId, member: &str) -> Result<()> {
+        const STEPS: [&str; 2] = [
+            "UPDATE OR IGNORE node_tag SET blob_id = ?3, inner_path = CASE WHEN inner_path IS NULL THEN ?4 ELSE ?4 || '!/' || inner_path END
+             WHERE item_id = ?1 AND blob_id = ?2",
+            "DELETE FROM node_tag WHERE item_id = ?1 AND blob_id = ?2 AND ?3 <> ?2 AND ?4 IS NOT NULL",
+        ];
+        self.conn.transaction(|conn| {
+            for step in STEPS {
+                diesel::sql_query(step)
+                    .bind::<BigInt, _>(item.0)
+                    .bind::<BigInt, _>(copy.0)
+                    .bind::<BigInt, _>(archive.0)
+                    .bind::<Text, _>(member)
+                    .execute(conn)?;
+            }
+            Ok(())
+        })
+    }
+
     pub fn move_tags_out_of_archive(&mut self, item: ItemId, archive: BlobId, member: &str, copy: BlobId) -> Result<()> {
         const STEPS: [&str; 2] = [
             "UPDATE OR IGNORE node_tag SET blob_id = ?3,

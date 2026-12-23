@@ -44,7 +44,7 @@ impl LibraryView {
                 .ghost()
                 .xsmall()
                 .label(tr!(cx, "status.unsupported", count = store.unsupported().len()))
-                .tooltip(listed.join("\n"))
+                .tooltip(format!("{}\n{}", tr!(cx, "status.unsupported_tip"), listed.join("\n")))
         });
         let background = progress.running.then(|| {
             let mut label = match progress.stage {

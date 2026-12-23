@@ -89,6 +89,18 @@ fn same_key(a: &str, b: &str) {
 }
 
 #[test]
+fn the_volumes_of_a_split_archive_belong_together() {
+    same_key("Outfit_v1.2.part1.rar", "Outfit_v1.2.part2.rar");
+    let volumes = ["a/Kikyo.part1.rar", "a/Kikyo.part02.rar", "a/Kikyo.rar", "a/kikyo.r00"];
+    assert!(volumes.iter().all(|path| volume_stem(path).as_deref() == Some("a/kikyo")));
+    assert_eq!(volume_stem("a/Kikyo.zip"), None);
+    assert_eq!(title_of("Dress.R18"), "Dress.R18");
+    assert_ne!(name_key("Princess_Dress.zip"), name_key("Princess_Dress.R18.zip"));
+    assert_eq!(version_of("Outfit_v1.2.part1.rar").as_deref(), Some("1.2"));
+    assert_eq!(title_of("Outfit_v1.2.part1.rar"), title_of("Outfit_v1.2.rar"));
+}
+
+#[test]
 fn versions_duplicates_roles_and_avatars_do_not_change_the_key() {
     same_key("Outfit_v1.0.zip", "Outfit_v1.1");
     same_key("Mafuyu.Cian_BearStripeScarf_v1.0.0.unitypackage", "_BearStripeScarf_Materials_v1.0.0.unitypackage");

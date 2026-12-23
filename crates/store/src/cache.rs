@@ -4,7 +4,7 @@ use std::path::Path;
 
 use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
-use diesel::sql_types::Integer;
+use diesel::sql_types::{Integer, Text};
 
 use diesel::sqlite::SqliteConnection;
 use snowcase_formats::PackageAsset;
@@ -482,6 +482,30 @@ impl Cache {
             .set(budget::used.eq(budget::used + requests))
             .execute(&mut self.conn)?;
         Ok(())
+    }
+
+    pub fn copy_contents(&mut self, from: &PackageKey, to: &PackageKey) -> Result<()> {
+        const TABLES: [(&str, &str); 5] = [
+            ("package", "error"),
+            ("package_asset", "guid, path, is_file, preview"),
+            ("license", "parser, vn3, error"),
+            ("shortcut", "booth_id"),
+            ("picture", "thumb"),
+        ];
+        self.conn.transaction(|conn| {
+            for (table, columns) in TABLES {
+                diesel::sql_query(format!(
+                    "INSERT OR IGNORE INTO {table} (fingerprint, member, {columns})
+                     SELECT ?3, ?4, {columns} FROM {table} WHERE fingerprint = ?1 AND member = ?2"
+                ))
+                .bind::<Text, _>(&from.fingerprint)
+                .bind::<Text, _>(&from.member)
+                .bind::<Text, _>(&to.fingerprint)
+                .bind::<Text, _>(&to.member)
+                .execute(conn)?;
+            }
+            Ok(())
+        })
     }
 
     pub fn load_packages(&mut self) -> Result<Vec<ScannedPackage>> {

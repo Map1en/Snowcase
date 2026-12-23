@@ -29,6 +29,18 @@ fn write_zip(root: &Path, rel_path: &str, members: &[(&str, &[u8])]) {
     zip.finish().unwrap();
 }
 
+fn write_rar(root: &Path, rel_path: &str, member: &str, bytes: &[u8]) {
+    let block = |body: &[u8]| {
+        let header = [&[body.len() as u8], body].concat();
+        [&crc32fast::hash(&header).to_le_bytes()[..], &header].concat()
+    };
+    let [low, high] = [bytes.len() as u8 | 0x80, (bytes.len() >> 7) as u8];
+    let crc = crc32fast::hash(bytes).to_le_bytes();
+    let file = [&[2, 2, low, high, 4, low, high, 0x20][..], &crc, &[0, 0, member.len() as u8], member.as_bytes()].concat();
+    let archive = [&b"Rar!\x1a\x07\x01\x00"[..], &block(&[1, 0, 0]), &block(&file), bytes, &block(&[5, 0, 0])].concat();
+    write(root, rel_path, &archive);
+}
+
 fn outfit(root: &Path) {
     write_zip(root, "Outfit_v1.0.zip", &[("Outfit/Outfit.unitypackage", PACKAGE), ("Outfit/body.png", TEXTURE)]);
     write(root, "Outfit_v1.0/Outfit/Outfit.unitypackage", PACKAGE);
@@ -289,6 +301,64 @@ fn every_rescan_keeps_the_snapshot_equal_to_a_full_reload() {
     fx.scan();
 
     assert_matches_a_full_reload(&fx.library, fx._data.path());
+}
+
+#[test]
+fn a_rar_is_an_item_with_its_extracted_copy() {
+    let mut fx = fixture();
+    write_rar(fx.root(), "Cape.rar", "Cape/Cape.unitypackage", PACKAGE);
+    write(fx.root(), "Cape/Cape.unitypackage", PACKAGE);
+
+    let report = fx.scan();
+
+    assert_eq!((report.new_items, report.unsupported.len()), (1, 0));
+    let item = fx.only_item();
+    let expected =
+        [("Cape.rar".into(), false, LocationState::Present), ("Cape/Cape.unitypackage".into(), true, LocationState::Present)];
+    assert_eq!(fx.files(item), expected);
+    let work: Vec<_> = fx.library.pending_files().into_iter().map(crate::library::run).collect();
+    fx.library.apply_work(&work).unwrap();
+    assert_eq!(fx.files(item), expected, "the checksum in the RAR agrees");
+}
+
+#[test]
+fn what_was_read_and_tagged_in_a_copy_stays_when_its_rar_is_found_and_the_copy_goes() {
+    let mut fx = fixture();
+    let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+    for (name, bytes) in [("pathname", &b"Assets/Shop/Cape/Cape.prefab"[..]), ("asset", b"data")] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder.append_data(&mut header, format!("{:032x}/{name}", 7), bytes).unwrap();
+    }
+    let package = builder.into_inner().unwrap().finish().unwrap();
+    write(fx.root(), "Cape/Cape.unitypackage", &package);
+    let read = |fx: &mut Fixture| {
+        fx.scan();
+        for pending in [Library::pending_files, Library::pending_contents] {
+            let done: Vec<_> = pending(&fx.library).into_iter().map(crate::library::run).collect();
+            fx.library.apply_work(&done).unwrap();
+        }
+    };
+    read(&mut fx);
+    let item = fx.only_item();
+    let search = crate::snapshot::Filter::search("prefab");
+    let part = fx.library.parts(item, &search).remove(0);
+    fx.library.tag_all(&[part.node], &["olive"]).unwrap();
+    let tagged = crate::snapshot::Filter::search("olive");
+
+    write_rar(fx.root(), "Cape.rar", "Cape/Cape.unitypackage", &package);
+    read(&mut fx);
+    assert_eq!(fx.files(item).len(), 2);
+    assert_eq!(fx.library.parts(item, &tagged).len(), 1, "the tag is shown on the part after the RAR joined");
+
+    fs::remove_dir_all(fx.root().join("Cape")).unwrap();
+    read(&mut fx);
+    assert_eq!(fx.files(item), [("Cape.rar".into(), false, LocationState::Present)]);
+    assert_eq!(fx.library.parts(item, &tagged).len(), 1);
+    let library = Library::open(fx._data.path()).unwrap();
+    assert_eq!(library.parts(item, &search).len(), 1, "the contents are still known after a restart");
 }
 
 #[test]

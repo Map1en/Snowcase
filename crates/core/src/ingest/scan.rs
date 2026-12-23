@@ -4,7 +4,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use snowcase_formats::{ArchiveEntry, FileKind, guess_kind, is_junk, list_7z, list_zip};
+use snowcase_formats::{ArchiveEntry, ArchiveError, FileKind, guess_kind, is_junk, list_7z, list_rar, list_zip};
 
 use super::group::{self, Plan};
 use super::names::CodePage;
@@ -150,11 +150,11 @@ pub fn join(dir: &str, name: &str) -> String {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct ArchiveCache(HashMap<String, (u64, i64, Vec<ArchiveEntry>)>);
+pub struct ArchiveCache(HashMap<String, (u64, i64, Option<Vec<ArchiveEntry>>)>);
 
 impl ArchiveCache {
     pub fn get(&self, path: &str) -> Option<&[ArchiveEntry]> {
-        self.0.get(path).map(|(_, _, entries)| entries.as_slice())
+        self.0.get(path).and_then(|(_, _, entries)| entries.as_deref())
     }
 
     pub fn absorb(&mut self, fresh: ArchiveCache) {
@@ -190,7 +190,9 @@ fn probe(root: &Path, files: &[FoundFile], cache: &ArchiveCache) -> (HashMap<Str
             && *size == file.size
             && *modified_ms == file.modified_ms
         {
-            listings.insert(file.rel_path.clone(), entries.clone());
+            if let Some(entries) = entries {
+                listings.insert(file.rel_path.clone(), entries.clone());
+            }
             continue;
         }
         let lower = file.rel_path.to_ascii_lowercase();
@@ -202,11 +204,19 @@ fn probe(root: &Path, files: &[FoundFile], cache: &ArchiveCache) -> (HashMap<Str
             list_zip(reader).ok()
         } else if lower.ends_with(".7z") {
             list_7z(reader).ok()
+        } else if lower.ends_with(".rar") {
+            match list_rar(reader) {
+                Err(ArchiveError::Rar(_)) => {
+                    fresh.0.insert(path, (file.size, file.modified_ms, None));
+                    continue;
+                }
+                listed => listed.ok(),
+            }
         } else {
             None
         };
         if let Some(entries) = listed {
-            fresh.0.insert(path, (file.size, file.modified_ms, entries.clone()));
+            fresh.0.insert(path, (file.size, file.modified_ms, Some(entries.clone())));
             listings.insert(file.rel_path.clone(), entries);
         }
     }

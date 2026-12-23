@@ -3,7 +3,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use snowcase_formats::{FileKind, is_junk};
+use snowcase_formats::{FileKind, guess_kind, is_junk};
 use snowcase_store::{Blob, BlobId, ProjectId, StoreError, StoredProject};
 
 use super::places::{below, comparable};
@@ -168,10 +168,13 @@ impl Library {
             FileKind::Archive => {
                 let entries = paths.get(&blob.id).and_then(|path| self.archives.get(&path.to_string_lossy()));
                 entries.is_some_and(|entries| {
-                    let mut packages = entries.iter().filter(|entry| entry.path.to_lowercase().ends_with(".unitypackage") && !is_junk(&entry.path));
-                    packages.all(|entry| {
+                    entries.iter().filter(|entry| !is_junk(&entry.path)).all(|entry| {
                         let copy = copies.get(&(blob.id, entry.path.as_str()));
-                        read(blob.id, &entry.path) || copy.is_some_and(|copy| read(*copy, ""))
+                        match guess_kind(Path::new(&entry.path).extension().and_then(|extension| extension.to_str())) {
+                            FileKind::UnityPackage => read(blob.id, &entry.path) || copy.is_some_and(|copy| read(*copy, "")),
+                            FileKind::Archive => copy.is_some(),
+                            _ => true,
+                        }
                     })
                 })
             }

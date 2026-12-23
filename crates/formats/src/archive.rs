@@ -10,7 +10,7 @@ use crate::package::{PackageAsset, list_unitypackage};
 pub struct ArchiveEntry {
     pub path: String,
     pub size: u64,
-    pub crc32: u32,
+    pub crc32: Option<u32>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -19,6 +19,10 @@ pub enum ArchiveError {
     Zip(#[from] zip::result::ZipError),
     #[error("failed to read the 7z directory: {0}")]
     SevenZip(#[from] sevenz_rust2::Error),
+    #[error("failed to read the RAR archive: {0}")]
+    Rar(&'static str),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
 }
 
 pub fn list_zip(reader: impl Read + Seek) -> Result<Vec<ArchiveEntry>, ArchiveError> {
@@ -32,7 +36,7 @@ pub fn list_zip(reader: impl Read + Seek) -> Result<Vec<ArchiveEntry>, ArchiveEr
         entries.push(ArchiveEntry {
             path: decode_name(entry.name_raw()).replace('\\', "/"),
             size: entry.size(),
-            crc32: entry.crc32(),
+            crc32: Some(entry.crc32()),
         });
     }
     Ok(entries)
@@ -47,7 +51,7 @@ pub fn list_7z(mut reader: impl Read + Seek) -> Result<Vec<ArchiveEntry>, Archiv
         .map(|entry| ArchiveEntry {
             path: entry.name.replace('\\', "/"),
             size: entry.size,
-            crc32: entry.crc as u32,
+            crc32: entry.has_crc.then_some(entry.crc as u32),
         })
         .collect())
 }
@@ -86,7 +90,7 @@ fn with_member<R: Read + Seek, T>(
     Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{member} is not in the archive")))
 }
 
-fn decode_name(raw: &[u8]) -> String {
+pub(crate) fn decode_name(raw: &[u8]) -> String {
     match std::str::from_utf8(raw) {
         Ok(text) => text.to_owned(),
         Err(_) => SHIFT_JIS.decode_without_bom_handling(raw).0.into_owned(),

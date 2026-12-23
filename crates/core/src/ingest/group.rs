@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use snowcase_formats::{ArchiveEntry, FileKind};
 
-use crate::ingest::names::{CodePage, name_key, repair_mojibake, title_of, version_of};
+use crate::ingest::names::{CodePage, name_key, repair_mojibake, title_of, version_of, volume_stem};
 use crate::ingest::scan::FoundFile;
 
 const SIGNALS: &[&str] = &["unitypackage", "fbx", "blend", "vrm", "psd", "prefab"];
@@ -148,7 +148,7 @@ pub fn plan(
             continue;
         }
         for member in members(ix) {
-            if member.size > 0 {
+            if member.size > 0 && member.crc32.is_some() {
                 let key = (file_name(&member.path).to_lowercase(), member.size);
                 by_member.entry(key).or_default().push((ix, member.path.as_str()));
             }
@@ -156,6 +156,13 @@ pub fn plan(
     }
 
     let mut sets = Sets((0..units.len()).collect());
+    let mut volumes: HashMap<String, usize> = HashMap::new();
+    for (ix, file) in files.iter().enumerate() {
+        if let Some(stem) = volume_stem(&file.rel_path) {
+            let first = *volumes.entry(stem).or_insert(unit_of[&ix]);
+            sets.union(first, unit_of[&ix]);
+        }
+    }
     let mut extracted: HashMap<usize, (String, String)> = HashMap::new();
     for (unit, u) in units.iter().enumerate() {
         let total: u64 = u.files.iter().map(|ix| files[*ix].size).sum();
@@ -288,7 +295,7 @@ pub fn plan(
 
     let mut unsupported: Vec<String> = files
         .iter()
-        .filter(|file| extension(&file.rel_path) == "rar")
+        .filter(|file| file.kind == FileKind::Archive && !listings.contains_key(&file.rel_path))
         .map(|file| file.rel_path.clone())
         .collect();
     unsupported.sort();

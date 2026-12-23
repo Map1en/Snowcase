@@ -26,6 +26,11 @@ impl LibraryView {
         library.roots().into_iter().find(|(candidate, _)| candidate.id == root).map(|(root, _)| root.path.clone())
     }
 
+    fn disk_folder(&self, cx: &App) -> Option<PathBuf> {
+        let (root, dir) = self.disk.as_ref()?;
+        Some(Path::new(&self.root_path(*root, cx)?).join(dir))
+    }
+
     pub(crate) fn load_dir(&mut self, root: RootId, dir: String, cx: &mut Context<Self>) {
         let Some(base) = self.root_path(root, cx) else {
             return;
@@ -224,8 +229,15 @@ impl LibraryView {
                 DiskMark::Newer(version) => (tr!(cx, "disk.newer", version = version), theme.muted_foreground),
                 DiskMark::Extracted(name) => (tr!(cx, "disk.extracted", name = name), theme.info),
                 DiskMark::Duplicate(count) => (tr!(cx, "disk.duplicate", count = count), theme.warning),
-                DiskMark::Unsupported => (tr!(cx, "disk.unsupported"), theme.danger),
             };
+            (n, text, color)
+        });
+        let store = self.store.read(cx);
+        let unsupported = !store.unsupported().is_empty()
+            && self.disk_folder(cx).is_some_and(|dir| store.is_unsupported(&dir.join(&entry.name).to_string_lossy()));
+        let last = marks.map_or(0, |marks| marks.marks.len());
+        let unsupported = unsupported.then(|| (last, tr!(cx, "disk.unsupported"), theme.danger));
+        let chips = chips.chain(unsupported).map(|(n, text, color)| {
             div()
                 .id(SharedString::from(format!("disk-mark-{ix}-{n}")))
                 .test_support()

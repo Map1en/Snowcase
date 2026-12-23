@@ -35,7 +35,7 @@ impl Library {
                 .map(|(path, size)| ArchiveEntry {
                     path: (*path).into(),
                     size: *size,
-                    crc32: 0,
+                    crc32: Some(0),
                 })
                 .collect(),
         );
@@ -297,6 +297,22 @@ fn obvious_non_assets_are_left_out_and_rar_is_reported() {
 
     assert_eq!(titles(&plan), ["VRCX_noty"]);
     assert_eq!(plan.unsupported, ["SAMPLE_CHOKER.rar"]);
+}
+
+#[test]
+fn every_volume_of_a_split_archive_is_in_the_item() {
+    let library = Library::new()
+        .archive("Kikyo/Kikyo.part1.rar", &[("Kikyo.unitypackage", 300)])
+        .archive("Kikyo/Kikyo.part2.rar", &[])
+        .archive("Old.rar", &[("Old.unitypackage", 300)])
+        .file("Old.r00", 10);
+
+    let plan = library.plan();
+
+    let files: Vec<Vec<&str>> = plan.groups.iter().map(|group| group.files.iter().map(|file| file.rel_path.as_str()).collect()).collect();
+    assert_eq!(files.len(), 2);
+    assert!(files.contains(&vec!["Kikyo/Kikyo.part1.rar", "Kikyo/Kikyo.part2.rar"]));
+    assert!(files.contains(&vec!["Old.r00", "Old.rar"]));
 }
 
 #[test]

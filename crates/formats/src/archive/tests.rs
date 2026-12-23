@@ -95,7 +95,7 @@ fn lists_files_with_size_and_crc_and_skips_directories() {
 
     let summary: Vec<_> = entries
         .iter()
-        .map(|entry| (entry.path.as_str(), entry.size, entry.crc32))
+        .map(|entry| (entry.path.as_str(), entry.size, entry.crc32.unwrap()))
         .collect();
     assert_eq!(
         summary,
@@ -193,7 +193,7 @@ fn lists_7z_files_with_size_and_crc_and_skips_directories() {
 
     let summary: Vec<_> = entries
         .iter()
-        .map(|entry| (entry.path.as_str(), entry.size, entry.crc32))
+        .map(|entry| (entry.path.as_str(), entry.size, entry.crc32.unwrap()))
         .collect();
     assert_eq!(
         summary,

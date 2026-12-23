@@ -115,6 +115,7 @@ impl Library {
         let checked_crcs: HashMap<BlobId, i64> =
             catalog.blobs.iter().filter_map(|blob| Some((blob.id, blob.crc32?))).collect();
         let mut touched: HashSet<ItemId> = HashSet::new();
+        let mut kept_contents = Vec::new();
         let report = self.store.transaction(|store| {
             let root_id = store.add_root(&root_text)?;
             let mut report = ScanReport {
@@ -268,7 +269,7 @@ impl Library {
                 checked.is_some_and(|crc| {
                     let entries = self.archives.get(&root.join(archive).to_string_lossy());
                     let listed = entries.and_then(|entries| entries.iter().find(|entry| entry.path == member));
-                    listed.map(|entry| i64::from(entry.crc32)) != Some(crc)
+                    listed.and_then(|entry| entry.crc32).map(i64::from) != Some(crc)
                 })
             };
             for file in plan.groups.iter().flat_map(|group| &group.files).filter(|file| !to_add.contains(file.rel_path.as_str())) {
@@ -284,6 +285,7 @@ impl Library {
                 let in_archive = |item: ItemId| added_to.get(&archive_blob) == Some(&item) || owners.get(&archive_blob).is_some_and(|owned| owned.iter().any(|(owner, _)| *owner == item));
                 for (item, from) in owners.get(&blob_id).into_iter().flatten() {
                     if from.is_none() && in_archive(*item) {
+                        store.move_tags_into_archive(*item, blob_id, archive_blob, member)?;
                         store.set_extracted_from(*item, blob_id, Some((archive_blob, member)))?;
                         touched.insert(*item);
                     }
@@ -296,6 +298,7 @@ impl Library {
                 let same_item = added_to.get(&archive_blob) == Some(&item)
                     || owners.get(&archive_blob).is_some_and(|o| o.iter().any(|(i, _)| *i == item));
                 if same_item && !known_to_differ(blob_id, &archive, &member) {
+                    store.move_tags_into_archive(item, blob_id, archive_blob, &member)?;
                     store.set_extracted_from(item, blob_id, Some((archive_blob, &member)))?;
                 }
             }
@@ -307,6 +310,9 @@ impl Library {
                 let elsewhere = locations_of.get(&k.blob_id).copied().unwrap_or(0) > 1;
                 if !elsewhere && !files.is_empty() && files.iter().all(|(_, from)| from.is_some()) {
                     for (item, _) in files {
+                        let file = catalog.files.iter().find(|file| file.item_id == *item && file.blob_id == k.blob_id);
+                        let home = file.and_then(|file| file.extracted_from_blob_id.zip(file.extracted_from_path.clone()));
+                        kept_contents.extend(home.map(|(archive, member)| (k.blob_id, archive, member)));
                         store.remove_item_file(*item, k.blob_id)?;
                         removed.insert(k.blob_id);
                         touched.insert(*item);
@@ -341,6 +347,12 @@ impl Library {
             Ok(report)
         })?;
 
+        for (copy, archive, member) in kept_contents {
+            if let (Some(from), Some(to)) = (self.package_key(copy, ""), self.package_key(archive, &member)) {
+                self.cache.copy_contents(&from, &to)?;
+                Arc::make_mut(&mut self.snapshot).copy_contents(&from, &to);
+            }
+        }
         let roots = self.store.load_roots()?;
         Arc::make_mut(&mut self.snapshot).catalog.roots = roots;
         let touched: Vec<ItemId> = touched.into_iter().collect();

@@ -294,11 +294,17 @@ status.paused:
   ja: 一時停止中
   ko: 일시 정지됨
 status.unsupported:
-  en: "%{count} RAR files can't be read yet"
-  zh-CN: "%{count} 个 rar 暂不支持探查"
-  zh-TW: "%{count} 個 rar 暫不支援讀取"
-  ja: RAR %{count} 件はまだ読み取れません
-  ko: RAR %{count}개는 아직 읽을 수 없습니다
+  en: "%{count} archives can't be read"
+  zh-CN: "%{count} 个压缩包读不了"
+  zh-TW: "%{count} 個壓縮檔讀不了"
+  ja: 読み取れない圧縮ファイル %{count} 件
+  ko: 읽을 수 없는 압축 파일 %{count}개
+status.unsupported_tip:
+  en: They are damaged, still downloading, or hide their file names behind a password.
+  zh-CN: 可能坏了、没下载完，或者加密了文件名。
+  zh-TW: 可能壞了、沒下載完，或者加密了檔名。
+  ja: 壊れているか、ダウンロード途中か、ファイル名が暗号化されています。
+  ko: 손상되었거나, 아직 다운로드 중이거나, 파일 이름이 암호화되어 있습니다.
 action.pause:
   en: Pause
   zh-CN: 暂停
@@ -1716,11 +1722,11 @@ disk.duplicate:
   ja: 重複 %{count} か所
   ko: 중복 %{count}곳
 disk.unsupported:
-  en: Not supported
-  zh-CN: 不支持
-  zh-TW: 不支援
-  ja: 未対応
-  ko: 지원 안 함
+  en: Can't be read
+  zh-CN: 读不了
+  zh-TW: 讀不了
+  ja: 読み取り不可
+  ko: 읽을 수 없음
 disk.unreadable:
   en: Can't read this folder
   zh-CN: 读不到这个目录

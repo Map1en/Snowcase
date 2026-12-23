@@ -161,7 +161,7 @@ impl Library {
                 .get(&archive)
                 .and_then(|path| self.archives.get(&path.to_string_lossy()))
                 .and_then(|entries| entries.iter().find(|entry| &entry.path == member))
-                .map(|entry| entry.crc32);
+                .and_then(|entry| entry.crc32);
             if let Some(crc) = crc {
                 expected.insert(file.blob_id, crc);
             }

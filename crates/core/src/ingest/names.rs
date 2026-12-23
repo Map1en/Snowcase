@@ -52,8 +52,9 @@ pub fn repair_mojibake(name: &str, code_page: CodePage) -> Option<String> {
 }
 
 static EXTENSIONS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(\.(unitypackage|zip|7z|rar|fbx|psd|blend|vrm|png|jpe?g|txt|pdf))+$").unwrap()
+    Regex::new(r"(?i)(\.part\d+\.rar|\.(unitypackage|zip|7z|rar|fbx|psd|blend|vrm|png|jpe?g|txt|pdf))+$").unwrap()
 });
+static VOLUME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(.+?)(?:(?:\.part\d+)?\.rar|\.r\d\d)$").unwrap());
 static DUPLICATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\(\d+\)$").unwrap());
 static PREFIXED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(^|[^a-z0-9])(?:version|ver|v)[.\s_-]*(\d+(?:[._]\d+)*(?:[-.]?(?:rc|beta|alpha)\.?\d*)?)").unwrap()
@@ -94,6 +95,10 @@ fn find_version(name: &str) -> Option<(usize, usize, String)> {
         }
     }
     None
+}
+
+pub fn volume_stem(path: &str) -> Option<String> {
+    VOLUME.captures(path).map(|found| found[1].to_lowercase())
 }
 
 pub fn version_of(name: &str) -> Option<String> {

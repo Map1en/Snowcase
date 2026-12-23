@@ -11,7 +11,7 @@ use snowcase_core::{RootId, StoreError};
 use snowcase_core::ingest::names::CodePage;
 use snowcase_core::ingest::scan::{read_root, readable};
 use snowcase_core::ingest::project::{ReadError, read_project};
-use snowcase_core::library::{Library, Outcome, changed_projects, check_loose, finish_export, ScanReport, Work, run};
+use snowcase_core::library::{Library, Outcome, changed_projects, check_loose, comparable, finish_export, ScanReport, Work, run};
 use snowcase_core::snapshot::Snapshot;
 
 mod lookup;
@@ -174,6 +174,11 @@ impl LibraryStore {
 
     pub fn unsupported(&self) -> &[String] {
         &self.scanning.unsupported
+    }
+
+    pub fn is_unsupported(&self, path: &str) -> bool {
+        let path = comparable(path);
+        self.scanning.unsupported.iter().any(|known| comparable(known) == path)
     }
 
     pub fn is_offline(&self, root: RootId) -> bool {

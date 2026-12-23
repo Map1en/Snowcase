@@ -53,9 +53,9 @@ impl LibraryView {
             let name = shown_name(file.file).to_owned();
             let place = self.place_of(&file.locations, library, cx);
             let missing = place.is_none();
-            let unreadable = name.to_lowercase().ends_with(".rar");
             let offline = place.as_ref().is_some_and(|place| place.offline);
             let present = place.filter(|place| !place.offline).map(|place| place.path);
+            let unreadable = present.as_ref().is_some_and(|path| self.store.read(cx).is_unsupported(path));
             let tags: Vec<String> = library
                 .file_tags(id, file.blob.id)
                 .into_iter()

@@ -11,7 +11,6 @@ pub enum DiskMark {
     Newer(String),
     Extracted(String),
     Duplicate(usize),
-    Unsupported,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -88,9 +87,6 @@ impl Snapshot {
                     if found.items.len() == 1 {
                         marks.item = found.items.first().copied();
                     }
-                }
-                if !entry.is_dir && entry.name.to_ascii_lowercase().ends_with(".rar") {
-                    marks.marks.push(DiskMark::Unsupported);
                 }
                 marks
             })
