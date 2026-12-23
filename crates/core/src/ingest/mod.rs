@@ -1,3 +1,4 @@
+pub mod avatars;
 pub mod files;
 pub mod group;
 pub mod names;

@@ -105,6 +105,33 @@ fn a_filter_select_narrows_the_grid_and_clears_again(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_avatars_an_item_fits_are_read_from_its_package_and_can_be_filtered_and_searched(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, assets) = fixtures::scanned(1);
+    let write = |name: &str, paths: &[&str]| std::fs::write(assets.path().join(name), fixtures::unitypackage(paths)).unwrap();
+    write("Dress.unitypackage", &["Assets/Shop/Dress/Mafuyu/Dress.prefab", "Assets/Shop/Dress/Kikyo/Dress.prefab"]);
+    write("Coat_for_Kikyo.unitypackage", &["Assets/Shop/Coat/Coat.prefab"]);
+    let (window, view) = open_library(library, cx);
+    assert_eq!(count(window, "asset", cx), 3);
+    read(&view, cx, |_, library| assert_eq!(library.avatars(), [("Kikyo".to_owned(), 2), ("Mafuyu".to_owned(), 1)]));
+
+    click(window, "more-filters", cx);
+    choose(window, "filter-target", 0, cx);
+    assert_eq!(count(window, "asset", cx), 2);
+    click(window, "active-filter-attribute", cx);
+    assert_eq!(count(window, "asset", cx), 3);
+    choose(window, "filter-target", 1, cx);
+    assert_eq!(count(window, "asset", cx), 1);
+
+    click(window, ("asset", 0usize), cx);
+    click(window, "remove-attribute-1", cx);
+    assert_eq!(count(window, "asset", cx), 3, "nothing fits it any more, so the filter goes away");
+    click(window, "rescan", cx);
+    read(&view, cx, |_, library| assert_eq!(library.avatars(), [("Kikyo".to_owned(), 2)], "what the user took off stays off"));
+    type_into(window, "search", "桔梗", cx);
+    assert_eq!(count(window, "asset", cx), 2);
+}
+
+#[gpui_kit::test]
 fn a_search_is_kept_as_a_condition_with_other_spellings_then_edited_and_removed(cx: &mut TestAppContext) {
     let (Fixture { library, dir: _dir }, assets) = fixtures::scanned(1);
     let write = |name: &str, paths: &[&str]| std::fs::write(assets.path().join(name), fixtures::unitypackage(paths)).unwrap();

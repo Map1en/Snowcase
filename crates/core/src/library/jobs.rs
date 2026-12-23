@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -18,6 +18,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::Library;
 use super::edit::write_once;
+use crate::ingest::avatars::AVATAR_RULES;
 use crate::ingest::vn3::{PARSER_VERSION, Vn3License, parse_vn3};
 use crate::disk::natural_cmp;
 use crate::snapshot::{PackageSummary, item_node, record, thumb_path};
@@ -429,30 +430,52 @@ impl Library {
         let mut touched: Vec<ItemId> = touched.into_iter().collect();
         touched.sort();
         self.refresh_items(&touched)?;
-        if packages.is_empty() {
-            return Ok(());
-        }
-        self.recognize_shops(&touched)
+        self.recognize(&touched)
     }
 
-    pub(super) fn recognize_shops(&mut self, touched: &[ItemId]) -> Result<(), StoreError> {
-        let shops: Vec<(ItemId, Vec<FacetValue>)> = touched
-            .iter()
-            .map(|id| {
-                let shop = self.shop_from_packages(*id).map(|value| FacetValue {
-                    value,
-                    target_item_id: None,
-                });
-                (*id, shop.into_iter().collect())
-            })
-            .collect();
+    pub(super) fn recognize(&mut self, touched: &[ItemId]) -> Result<(), StoreError> {
+        let mut known: HashMap<(ItemId, FacetKey), BTreeSet<&str>> = HashMap::new();
+        let mut decided: HashSet<(ItemId, FacetKey, &str)> = HashSet::new();
+        for facet in self.snapshot.catalog.facets.iter().filter(|facet| facet.blob_id.is_none() && facet.inner_path.is_none()) {
+            match facet.origin {
+                FacetOrigin::Auto => _ = known.entry((facet.item_id, facet.key)).or_default().insert(&facet.value),
+                FacetOrigin::User => _ = decided.insert((facet.item_id, facet.key, &facet.value)),
+            }
+        }
+        let mut changed: Vec<(ItemId, FacetKey, Vec<FacetValue>)> = Vec::new();
+        for id in touched.iter().copied().filter(|id| self.item(*id).is_some()) {
+            let shop = (!self.located_packages(id).is_empty()).then(|| self.shop_from_packages(id));
+            let shop = shop.as_ref().map(|shop| shop.as_deref().into_iter().collect::<BTreeSet<&str>>());
+            for (key, mut values) in shop.map(|shop| (FacetKey::Shop, shop)).into_iter().chain([(FacetKey::Target, self.avatars_of(id))]) {
+                values.retain(|value| !decided.contains(&(id, key, *value)));
+                if known.get(&(id, key)).map_or(!values.is_empty(), |known| *known != values) {
+                    let values = values.into_iter().map(|value| FacetValue { value: value.to_owned(), target_item_id: None });
+                    changed.push((id, key, values.collect()));
+                }
+            }
+        }
         self.store.transaction(|store| {
-            for (id, shop) in &shops {
-                store.replace_facets(&item_node(*id), FacetKey::Shop, FacetOrigin::Auto, shop)?;
+            for (id, key, values) in &changed {
+                store.replace_facets(&item_node(*id), *key, FacetOrigin::Auto, values)?;
             }
             Ok(())
         })?;
-        self.refresh_items(touched)
+        let mut items: Vec<ItemId> = changed.into_iter().map(|(id, ..)| id).collect();
+        items.dedup();
+        self.refresh_items(&items)
+    }
+
+    pub(super) fn recognize_all(&mut self) -> Result<(), StoreError> {
+        let all: Vec<ItemId> = self.items().iter().map(|item| item.id).collect();
+        self.recognize(&all)
+    }
+
+    pub(super) fn recognize_once(&mut self) -> Result<(), StoreError> {
+        if self.store.avatar_rules()? != AVATAR_RULES {
+            self.recognize_all()?;
+            self.store.set_avatar_rules(AVATAR_RULES)?;
+        }
+        Ok(())
     }
 }
 

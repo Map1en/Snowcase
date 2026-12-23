@@ -62,6 +62,7 @@ impl LibraryView {
         };
         let chips = active.into_iter().map(|(field, value)| {
             let (key, id) = match field {
+                FilterField::Target => ("filter.target", "active-filter-target"),
                 FilterField::Shop => ("filter.shop", "active-filter-shop"),
                 FilterField::Tag => ("item.tags", "active-filter-tag"),
             };
@@ -154,9 +155,9 @@ impl LibraryView {
                                 .primary()
                                 .label(format!("{}: {value}  ×", tr!(cx, label)))
                                 .tooltip(tr!(cx, "action.remove"))
-                                .on_click(cx.listener(|this, _, _, cx| {
+                                .on_click(cx.listener(|this, _, window, cx| {
                                     this.filter.attribute = None;
-                                    this.refresh(cx);
+                                    this.pick_filter(FilterField::Target, None, window, cx);
                                 }))
                         }))
                         .children(self.filter.project.map(|project| {
@@ -228,6 +229,7 @@ impl LibraryView {
                         .gap_2()
                         .px_4()
                         .pb_2()
+                        .children(select(FilterField::Target, "filter-target", tr!(cx, "filter.target")))
                         .children(select(FilterField::Shop, "filter-shop", tr!(cx, "filter.shop")))
                         .children(select(FilterField::Tag, "filter-tag", tr!(cx, "item.tags")))
                         .child(

@@ -53,6 +53,7 @@ impl Library {
                 .collect::<Result<Vec<_>, _>>()
         })?;
         self.refresh_items(&ids)?;
+        self.recognize(&ids)?;
         Ok(added)
     }
 
@@ -280,7 +281,8 @@ impl Library {
             return Ok(());
         }
         let unused = self.store.merge_items(into, from)?;
-        self.pictures_changed(&[into, from], &unused)
+        self.pictures_changed(&[into, from], &unused)?;
+        self.recognize(&[into])
     }
 
     pub fn merge_all(&mut self, into: ItemId, others: &[ItemId]) -> Result<(), StoreError> {
@@ -311,7 +313,7 @@ impl Library {
             Ok(split)
         })?;
         self.refresh_items(&[id, split])?;
-        self.recognize_shops(&[id, split])?;
+        self.recognize(&[id, split])?;
         Ok(Some(split))
     }
 

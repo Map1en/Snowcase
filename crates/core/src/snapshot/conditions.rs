@@ -1,6 +1,7 @@
 use snowcase_formats::FileKind;
 use snowcase_store::{ConditionId, ConditionKind, Item, ItemId, StoredCondition};
 
+use crate::ingest::avatars::spellings;
 use super::query::base_name;
 use super::{Filter, Hit, LicenseCondition, LicenseMarks, Part, Snapshot, shown_name};
 
@@ -239,7 +240,7 @@ impl Snapshot {
         self.titled(item, word)
             || found(&item.note)
             || self.item_tags(item.id).iter().any(|tag| found(&tag.name))
-            || self.facts(item.id).is_some_and(|facts| facts.attributes.iter().any(|(_, value)| found(value)))
+            || self.facts(item.id).is_some_and(|facts| facts.attributes.iter().any(|(_, value)| found(value) || spellings(value).contains(&word)))
             || self.item_files(item.id).iter().any(|file| container(file.blob_id) && found(shown_name(file)))
             || self.located_packages(item.id).iter().any(|(_, _, summary)| {
                 summary.lower.iter().any(|path| path.contains(word) && !base_name(path).contains(word))

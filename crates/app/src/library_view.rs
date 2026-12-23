@@ -82,6 +82,7 @@ pub(crate) type Choices = Entity<SelectState<Vec<Choice>>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FilterField {
+    Target,
     Shop,
     Tag,
 }
@@ -211,7 +212,7 @@ impl LibraryView {
         let condition_words = cx.new(|cx| InputState::new(window, cx));
         let batch_folder = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
         let selects: Vec<(FilterField, Choices)> =
-            [FilterField::Shop, FilterField::Tag]
+            [FilterField::Target, FilterField::Shop, FilterField::Tag]
                 .into_iter()
                 .map(|field| (field, cx.new(|cx| SelectState::new(Vec::new(), None, window, cx))))
                 .collect();
@@ -448,6 +449,11 @@ impl LibraryView {
 
     pub(crate) fn set_filter(&mut self, field: FilterField, value: Option<String>) {
         match field {
+            FilterField::Target => match value {
+                Some(value) => self.filter.attribute = Some((FacetKey::Target, value)),
+                None if self.filter.attribute.as_ref().is_some_and(|(key, _)| *key == FacetKey::Target) => self.filter.attribute = None,
+                None => {}
+            },
             FilterField::Shop => self.filter.shop = value,
             FilterField::Tag => {
                 let tag = value.and_then(|value| value.parse().ok()).map(TagId);
@@ -495,6 +501,7 @@ impl LibraryView {
         };
         let tag = self.filter.tag.filter(|tag| library.tags().iter().any(|known| known.id == *tag)).map(|tag| tag.0.to_string());
         let choices: Vec<(FilterField, Vec<Choice>)> = vec![
+            (FilterField::Target, counted(library.avatars())),
             (FilterField::Shop, counted(library.shops())),
             (
                 FilterField::Tag,

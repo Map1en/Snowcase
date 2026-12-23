@@ -1,9 +1,10 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use snowcase_store::{BlobId, FacetKey, ItemFile, ItemId, PackageKey, ScannedPackage};
 
 use super::{Snapshot, record};
+use crate::ingest::avatars::{avatars_in, only_certain};
 use crate::ingest::project::parse_guid;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -20,6 +21,7 @@ pub struct PackageSummary {
 }
 
 const SHOP_SHARE: f64 = 0.6;
+const NAMED_AFTER_AVATARS: [&str; 7] = [".zip", ".unitypackage", ".7z", ".rar", ".fbx", ".blend", ".prefab"];
 
 pub(crate) fn shop_of(files: &[&str]) -> Option<String> {
     let mut by_top: HashMap<&str, HashMap<&str, usize>> = HashMap::new();
@@ -177,6 +179,25 @@ impl Snapshot {
             .into_iter()
             .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(a.0)))
             .map(|(shop, _)| shop.to_owned())
+    }
+
+    pub(crate) fn avatars_of(&self, id: ItemId) -> BTreeSet<&'static str> {
+        let mut found = BTreeSet::new();
+        let named = |name: &str| NAMED_AFTER_AVATARS.iter().any(|extension| name.to_lowercase().ends_with(extension));
+        for name in self.item(id).map(|item| &item.title).into_iter().chain(self.download_names(id).iter().filter(|name| named(name))) {
+            avatars_in(name, &mut found);
+        }
+        let mut seen: HashSet<&str> = HashSet::new();
+        for path in self.located_packages(id).into_iter().flat_map(|(_, _, summary)| &summary.paths) {
+            let (folder, file) = path.rsplit_once('/').unwrap_or_default();
+            if seen.insert(folder) {
+                avatars_in(folder, &mut found);
+            }
+            if named(file) {
+                avatars_in(file, &mut found);
+            }
+        }
+        only_certain(found)
     }
 
     pub fn packages_in(&self, blob: BlobId) -> Vec<(&str, &PackageSummary)> {

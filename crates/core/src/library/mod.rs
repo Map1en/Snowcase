@@ -118,7 +118,7 @@ impl Library {
         let lookups = lookups.into_iter().filter_map(lookup::restore);
         let current = lookups.filter(|(id, state)| snapshot.item(*id).is_some_and(|item| state.title.lines().next() == Some(item.title.as_str()))).collect();
         snapshot.lookups = Arc::new(current);
-        Ok(Self {
+        let mut library = Self {
             dir: dir.to_path_buf(),
             store,
             cache,
@@ -131,7 +131,9 @@ impl Library {
             moved_roots: HashSet::new(),
             steps: Vec::new(),
             uses_basis: None,
-        })
+        };
+        library.recognize_once()?;
+        Ok(library)
     }
 
     pub fn snapshot(&self) -> Arc<Snapshot> {

@@ -293,7 +293,10 @@ impl LibraryView {
             && self.selected.zip(library).and_then(|(id, library)| library.facts(id)?.shop.as_deref()) == Some(value);
         if is_shop {
             self.pick_filter(FilterField::Shop, Some(value.to_owned()), window, cx);
+        } else if key == FacetKey::Target {
+            self.pick_filter(FilterField::Target, Some(value.to_owned()), window, cx);
         } else {
+            self.pick_filter(FilterField::Target, None, window, cx);
             self.filter.attribute = Some((key, value.to_owned()));
             self.refresh(cx);
         }

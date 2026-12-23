@@ -60,6 +60,7 @@ impl Library {
         let reverted = self.store.revert(&step.statements).is_ok();
         let before = self.snapshot.catalog.media.clone();
         self.reload()?;
+        self.recognize_all()?;
         self.recover_media();
         let kept: HashSet<&str> = self.snapshot.catalog.media.iter().map(|media| media.hash.as_str()).collect();
         let gone: Vec<Media> = before.iter().filter(|media| !kept.contains(media.hash.as_str())).cloned().collect();

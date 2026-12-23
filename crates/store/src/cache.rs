@@ -184,9 +184,9 @@ pub struct ScannedLicense {
 }
 
 #[derive(QueryableByName)]
-struct UserVersion {
+pub(crate) struct UserVersion {
     #[diesel(sql_type = Integer)]
-    user_version: i32,
+    pub(crate) user_version: i32,
 }
 
 pub struct Cache {

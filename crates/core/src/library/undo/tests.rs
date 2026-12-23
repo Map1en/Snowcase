@@ -146,3 +146,26 @@ fn undoing_leaves_later_background_writes_and_typing_alone() {
     let stored = fs::read_dir(dir.path().join("media")).unwrap().flatten().flat_map(|folder| fs::read_dir(folder.path()).unwrap());
     assert_eq!(stored.count(), 0, "an undone picture does not stay behind");
 }
+
+#[test]
+fn the_avatars_items_fit_follow_merging_undoing_and_what_the_user_took_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+    let file = |name: &str| FileInfo { path: format!("D:/{name}"), name: name.into(), size: 1, modified_ms: 1, kind: FileKind::Archive };
+    library.import(vec![file("Coat_for_Kikyo.zip"), file("Scarf_Mafuyu_Cian.zip")]).unwrap();
+    let (coat, hat) = (library.items()[0].id, library.items()[1].id);
+    let fits = |library: &Library, id: ItemId| -> Vec<String> {
+        library.facets(&item_node(id), FacetKey::Target).into_iter().map(|facet| facet.value).collect()
+    };
+    assert_eq!((fits(&library, coat), fits(&library, hat)), (vec!["Kikyo".into()], vec!["Cian".into(), "Mafuyu".into()]));
+
+    library.remove_facet(&item_node(hat), FacetKey::Target, "Cian").unwrap();
+    library.recognize(&[hat]).unwrap();
+    assert_eq!(fits(&library, hat), ["Mafuyu"]);
+
+    library.undoable(Edit::Merge, |library| library.merge_items(coat, hat)).unwrap();
+    assert!(fits(&library, coat).contains(&"Kikyo".to_owned()) && fits(&library, coat).contains(&"Mafuyu".to_owned()));
+    library.recognize(&[coat]).unwrap();
+    assert!(library.undo().unwrap());
+    assert_eq!((fits(&library, coat), fits(&library, hat)), (vec!["Kikyo".into()], vec!["Mafuyu".into()]));
+}

@@ -8,6 +8,7 @@ use snowcase_store::{BlobId, ConditionId, FacetKey, FacetNode, FolderId, Item, I
 use super::conditions::Wanted;
 use super::{LicenseCondition, Snapshot, shown_name};
 use super::facts::tally;
+use crate::ingest::avatars::spellings;
 use crate::disk::natural_cmp;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -223,7 +224,7 @@ impl Snapshot {
                 facts
                     .attributes
                     .iter()
-                    .find(|(_, value)| found(value))
+                    .find(|(_, value)| found(value) || spellings(value).contains(&needle.as_str()))
                     .map(|(_, value)| Hit::Attribute(value.clone()))
             })
             .or_else(|| self.item(id).filter(|item| found(&item.note)).map(|item| Hit::Note(item.note.clone())))
@@ -310,6 +311,10 @@ impl Snapshot {
 
     pub fn attribute_values(&self, key: FacetKey) -> impl Iterator<Item = &String> {
         self.facts.values().flat_map(|facts| &facts.attributes).filter(move |(known, _)| *known == key).map(|(_, value)| value)
+    }
+
+    pub fn avatars(&self) -> Vec<(String, usize)> {
+        tally(self.attribute_values(FacetKey::Target).cloned())
     }
 
     pub fn shops(&self) -> Vec<(String, usize)> {

@@ -280,8 +280,8 @@ fn remove_facet_replaces_any_row_for_the_value_with_a_user_removal() {
     assert_eq!(
         facet_rows(&mut store),
         [
-            ("Manuka".to_owned(), FacetOrigin::User, true),
             ("Kikyo".to_owned(), FacetOrigin::Auto, false),
+            ("Manuka".to_owned(), FacetOrigin::User, true),
         ]
     );
 }

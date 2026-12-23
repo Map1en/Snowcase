@@ -249,7 +249,9 @@ impl Library {
             }
             Ok(())
         })?;
-        self.pictures_changed(&touched.into_iter().collect::<Vec<_>>(), &unused)
+        let touched: Vec<ItemId> = touched.into_iter().collect();
+        self.pictures_changed(&touched, &unused)?;
+        self.recognize(&touched)
     }
 
     pub(super) fn refresh_locations(&mut self, changed: Vec<LocationId>) -> Result<(), StoreError> {

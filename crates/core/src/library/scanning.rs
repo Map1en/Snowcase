@@ -358,6 +358,7 @@ impl Library {
         Arc::make_mut(&mut self.snapshot).catalog.roots = roots;
         let touched: Vec<ItemId> = touched.into_iter().collect();
         self.refresh_items(&touched)?;
+        self.recognize(&touched)?;
         self.adopt_loose()?;
         self.note_projects(&root, &report.unity_projects, |path| {
             walk.errors.iter().map(|error| comparable(&error.rel_path)).any(|dir| dir.is_empty() || path == dir || below(path, &dir).is_some())

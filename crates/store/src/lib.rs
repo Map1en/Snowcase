@@ -567,6 +567,15 @@ impl Store {
         })
     }
 
+    pub fn avatar_rules(&mut self) -> Result<i32> {
+        Ok(diesel::sql_query("PRAGMA user_version").get_result::<cache::UserVersion>(&mut self.conn)?.user_version)
+    }
+
+    pub fn set_avatar_rules(&mut self, rules: i32) -> Result<()> {
+        diesel::sql_query(format!("PRAGMA user_version = {rules}")).execute(&mut self.conn)?;
+        Ok(())
+    }
+
     pub fn replace_facets(
         &mut self,
         node: &FacetNode,
@@ -574,6 +583,8 @@ impl Store {
         origin: FacetOrigin,
         values: &[FacetValue],
     ) -> Result<()> {
+        let names: Vec<&str> = values.iter().map(|value| value.value.as_str()).collect();
+        let kept = if origin == FacetOrigin::Auto { names.as_slice() } else { &[] };
         self.conn.transaction(|conn| {
             diesel::delete(
                 facet::table
@@ -582,18 +593,18 @@ impl Store {
                     .filter(facet::inner_path.is(node.inner_path.as_deref()))
                     .filter(facet::key.eq(key))
                     .filter(facet::origin.eq(origin))
+                    .filter(facet::value.ne_all(kept))
                     .filter(facet::removed.eq(false)),
             )
             .execute(conn)?;
             if origin == FacetOrigin::User {
-                let names: Vec<&str> = values.iter().map(|value| value.value.as_str()).collect();
                 diesel::delete(
                     facet::table
                         .filter(facet::item_id.eq(node.item_id))
                         .filter(facet::blob_id.is(node.blob_id))
                         .filter(facet::inner_path.is(node.inner_path.as_deref()))
                         .filter(facet::key.eq(key))
-                        .filter(facet::value.eq_any(names)),
+                        .filter(facet::value.eq_any(&names)),
                 )
                 .execute(conn)?;
             }
