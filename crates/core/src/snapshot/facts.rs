@@ -27,11 +27,6 @@ impl ItemFacts {
             .map(|(_, value)| value.as_str())
     }
 
-    pub(crate) fn has(&self, key: FacetKey, value: &str) -> bool {
-        self.attributes
-            .iter()
-            .any(|(candidate, found)| *candidate == key && found == value)
-    }
 }
 
 pub(crate) fn facts_of(catalog: &Catalog, wanted: impl Fn(ItemId) -> bool) -> HashMap<ItemId, ItemFacts> {

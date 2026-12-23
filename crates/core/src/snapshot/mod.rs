@@ -1,13 +1,14 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use snowcase_store::{Blob, BlobId, BlobLocation, Catalog, Facet, FacetKey, FacetNode, FacetOrigin, Folder, FolderId, Item, ItemFile, ItemId, NodeTag, PackageKey, Root, RootId, Tag};
+use snowcase_store::{Blob, BlobId, BlobLocation, Catalog, Facet, FacetKey, FacetNode, FacetOrigin, Folder, FolderId, Item, ItemFile, ItemId, LocationState, NodeTag, PackageKey, Root, RootId, Tag, TagId};
 
 use facts::facts_of;
 
 use crate::lookup::LookupState;
 
+mod conditions;
 mod disk;
 mod facts;
 mod hints;
@@ -16,13 +17,14 @@ mod licenses;
 mod packages;
 mod query;
 
+pub use conditions::{Condition, Rule};
 pub use disk::{DiskMark, DiskMarks};
 pub use facts::ItemFacts;
 pub use hints::Hints;
 pub use licenses::{ItemLicense, LicenseCondition, LicenseMarks, Tone};
 pub(crate) use licenses::{Licenses, record};
 pub use packages::PackageSummary;
-pub use query::{Filter, Hit, Scope, SortKey};
+pub use query::{Filter, Hit, Part, Scope, SortKey};
 
 pub struct FileView<'a> {
     pub file: &'a ItemFile,
@@ -85,7 +87,9 @@ pub struct Snapshot {
     pub(crate) licenses: Arc<licenses::Licenses>,
     pub(crate) lookups: Arc<HashMap<ItemId, LookupState>>,
     pub(crate) shortcuts: Arc<HashMap<PackageKey, Option<u64>>>,
+    pub(crate) conditions: Arc<Vec<Condition>>,
     pub(crate) media_dir: PathBuf,
+    pub(crate) thumbs_dir: PathBuf,
     index: index::Index,
 }
 
@@ -99,7 +103,9 @@ impl Snapshot {
             licenses: Arc::default(),
             lookups: Arc::default(),
             shortcuts: Arc::default(),
+            conditions: Arc::default(),
             media_dir: PathBuf::new(),
+            thumbs_dir: PathBuf::new(),
             index: index::Index::default(),
         }
     }
@@ -156,6 +162,10 @@ impl Snapshot {
         Some(media_path(&self.media_dir, hash, &media[ix].mime))
     }
 
+    pub fn preview_path(&self, hash: &str) -> PathBuf {
+        thumb_path(&self.thumbs_dir, hash)
+    }
+
     pub fn lookup(&self, id: ItemId) -> Option<&LookupState> {
         self.lookups.get(&id)
     }
@@ -175,33 +185,38 @@ impl Snapshot {
     }
 
     pub fn item_tags(&self, id: ItemId) -> Vec<&Tag> {
-        let mut tags: Vec<&Tag> = self
-            .node_tags_of(id)
-            .filter(|link| link.blob_id.is_none())
-            .filter_map(|link| self.tag(link.tag_id))
-            .collect();
-        tags.sort_by_key(|tag| tag.id);
-        tags
+        self.tags_on(&item_node(id))
+    }
+
+    pub fn tags_on(&self, node: &FacetNode) -> Vec<&Tag> {
+        self.tags_where(node.item_id, |link| link.blob_id == node.blob_id && link.inner_path == node.inner_path)
     }
 
     pub fn file_tags(&self, id: ItemId, blob: BlobId) -> Vec<&Tag> {
-        self.node_tags_of(id)
-            .filter(|link| link.blob_id == Some(blob))
-            .filter_map(|link| self.tag(link.tag_id))
-            .collect()
+        self.tags_where(id, |link| link.blob_id == Some(blob))
+    }
+
+    fn tags_where(&self, id: ItemId, wanted: impl Fn(&NodeTag) -> bool) -> Vec<&Tag> {
+        let ids: BTreeSet<TagId> = self.node_tags_of(id).filter(|link| wanted(link)).map(|link| link.tag_id).collect();
+        ids.into_iter().filter_map(|tag| self.tag(tag)).collect()
+    }
+
+    pub fn has_node(&self, node: &FacetNode) -> bool {
+        let present = |blob: BlobId| {
+            let locations = self.index.locations.get(&blob).into_iter().flatten();
+            locations.map(|ix| &self.catalog.locations[*ix]).any(|location| location.state == LocationState::Present)
+        };
+        self.item(node.item_id).is_some()
+            && node.blob_id.is_none_or(|blob| self.item_file(node.item_id, blob).is_some() && present(blob))
     }
 
     pub fn tag_counts(&self) -> Vec<(&Tag, usize)> {
-        let mut tags: Vec<_> = self
-            .catalog
-            .tags
-            .iter()
-            .map(|tag| {
-                let count = self.facts.values().filter(|facts| facts.all_tags.contains(&tag.id)).count();
-                (tag, count)
-            })
-            .filter(|(_, count)| *count > 0)
-            .collect();
+        let mut counts: HashMap<TagId, usize> = HashMap::new();
+        for tag in self.facts.values().flat_map(|facts| &facts.all_tags) {
+            *counts.entry(*tag).or_default() += 1;
+        }
+        let mut tags: Vec<_> =
+            self.catalog.tags.iter().filter_map(|tag| Some((tag, *counts.get(&tag.id)?))).collect();
         tags.sort_by_key(|(tag, _)| tag.name.to_lowercase());
         tags
     }
@@ -363,6 +378,10 @@ pub(crate) fn resolve(rows: &[&Facet], node: &FacetNode) -> Vec<ResolvedFacet> {
         .into_iter()
         .filter(|facet| !removed.contains(facet.value.as_str()))
         .collect()
+}
+
+pub(crate) fn thumb_path(dir: &Path, hash: &str) -> PathBuf {
+    dir.join(&hash[..2]).join(format!("{hash}.png"))
 }
 
 pub(crate) fn media_path(dir: &Path, hash: &str, mime: &str) -> PathBuf {

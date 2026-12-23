@@ -1,15 +1,22 @@
 
-use snowcase_store::{FacetKey, FolderId, Item, ItemFile, ItemId, RootId, Tag, TagId};
+use std::borrow::Cow;
+use std::collections::HashMap;
 
+use snowcase_formats::FileKind;
+use snowcase_store::{BlobId, ConditionId, FacetKey, FacetNode, FolderId, Item, ItemFile, ItemId, NodeTag, RootId, Tag, TagId};
+
+use super::conditions::Wanted;
 use super::{LicenseCondition, Snapshot, shown_name};
 use super::facts::tally;
+use crate::disk::natural_cmp;
 use crate::ingest::names::tag_key;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Scope {
     #[default]
     All,
-    Unlinked,
+    Recent,
+    Unsorted,
     Folder(FolderId),
     Root(RootId),
 }
@@ -18,11 +25,11 @@ pub enum Scope {
 pub struct Filter {
     pub scope: Scope,
     pub search: String,
-    pub category: Option<String>,
-    pub target: Option<String>,
     pub shop: Option<String>,
     pub tag: Option<TagId>,
+    pub unlinked: bool,
     pub license: Vec<LicenseCondition>,
+    pub conditions: Vec<ConditionId>,
 }
 
 impl Filter {
@@ -47,6 +54,26 @@ pub enum Hit {
     Package { file: String, package: String, path: String },
     Tag { name: String, file: Option<String> },
     Attribute(String),
+    Note(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    pub node: FacetNode,
+    pub path: String,
+    pub preview: Option<String>,
+    pub stands_alone: bool,
+    pub tags: Vec<String>,
+}
+
+impl Part {
+    pub fn name(&self) -> &str {
+        base_name(&self.path)
+    }
+}
+
+pub(super) fn base_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -63,12 +90,12 @@ pub enum SortKey {
 
 impl Snapshot {
     pub fn query(&self, filter: &Filter, sort: SortKey) -> Vec<&Item> {
-        let needle = filter.search.trim().to_lowercase();
+        let wanted = self.wanted(filter);
         let mut found: Vec<&Item> = self
             .catalog
             .items
             .iter()
-            .filter(|item| self.matches(item, filter, &needle))
+            .filter(|item| self.matches(item, filter, &wanted))
             .collect();
         match sort {
             SortKey::Added => found.sort_by_key(|item| std::cmp::Reverse((item.created_at, item.id))),
@@ -98,38 +125,33 @@ impl Snapshot {
         self.catalog
             .items
             .iter()
-            .filter(|item| self.in_scope(item.id, scope))
+            .filter(|item| self.in_scope(item, scope))
             .count()
     }
 
-    fn in_scope(&self, id: ItemId, scope: &Scope) -> bool {
-        let Some(facts) = self.facts.get(&id) else {
+    fn in_scope(&self, item: &Item, scope: &Scope) -> bool {
+        let Some(facts) = self.facts.get(&item.id) else {
             return false;
         };
         match scope {
             Scope::All => true,
-            Scope::Unlinked => self.booth_page(id).is_none(),
+            Scope::Recent => item.created_at >= self.index.recent_since,
+            Scope::Unsorted => facts.all_tags.is_empty() && facts.folders.is_empty(),
             Scope::Folder(folder) => facts.folders.contains(folder),
             Scope::Root(root) => facts.roots.contains(root),
         }
     }
 
-    fn matches(&self, item: &Item, filter: &Filter, needle: &str) -> bool {
+    fn matches(&self, item: &Item, filter: &Filter, wanted: &Wanted) -> bool {
         let Some(facts) = self.facts.get(&item.id) else {
             return false;
         };
-        let wanted = |key, value: &Option<String>| value.as_ref().is_none_or(|value| facts.has(key, value));
-        let fits = self.in_scope(item.id, &filter.scope)
-            && wanted(FacetKey::Category, &filter.category)
-            && wanted(FacetKey::Target, &filter.target)
+        self.in_scope(item, &filter.scope)
+            && !(filter.unlinked && self.booth_page(item.id).is_some())
             && filter.shop.as_ref().is_none_or(|shop| facts.shop.as_ref() == Some(shop))
             && filter.tag.is_none_or(|tag| facts.all_tags.contains(&tag))
-            && (filter.license.is_empty() || self.license_marks(item.id, &filter.license).is_some());
-        fits && (needle.is_empty()
-            || item.title.to_lowercase().contains(needle)
-            || facts.shop.as_ref().is_some_and(|shop| shop.to_lowercase().contains(needle))
-            || facts.store_titles.iter().any(|title| title.to_lowercase().contains(needle))
-            || self.hit(item.id, needle).is_some())
+            && self.license_fit(item.id, filter).is_some()
+            && self.words_fit(item, wanted)
     }
 
     pub fn hit(&self, id: ItemId, search: &str) -> Option<Hit> {
@@ -144,15 +166,7 @@ impl Snapshot {
             .node_tags_of(id)
             .filter(|_| any_tag)
             .find_map(|link| {
-                let tag = self.tag(link.tag_id).filter(|tag| found(&tag.name))?;
-                let file = link.blob_id.and_then(|blob| {
-                    let file = self.item_file(id, blob)?;
-                    Some(link.inner_path.clone().unwrap_or_else(|| shown_name(file).to_owned()))
-                });
-                Some(Hit::Tag {
-                    name: tag.name.clone(),
-                    file,
-                })
+                self.tag(link.tag_id).filter(|tag| found(&tag.name)).map(|tag| self.tag_hit(tag, link))
             });
         let packaged = || {
             self.item_files(id).iter().find_map(|file| {
@@ -162,11 +176,11 @@ impl Snapshot {
                     .into_iter()
                     .map(|(member, summary)| (member.rsplit('/').next().unwrap_or(member), summary));
                 own.into_iter().chain(inside).find_map(|(package, summary)| {
-                    let mut matching = summary.paths.iter().filter(|path| found(path));
+                    let mut matching = summary.paths.iter().zip(&summary.lower).filter(|(_, lower)| lower.contains(&needle));
                     let first = matching.next()?;
-                    let path = std::iter::once(first)
+                    let (path, _) = std::iter::once(first)
                         .chain(matching)
-                        .find(|path| path.to_lowercase().ends_with(".prefab"))
+                        .find(|(_, lower)| lower.ends_with(".prefab"))
                         .unwrap_or(first);
                     Some(Hit::Package {
                         file: shown_name(file).to_owned(),
@@ -186,6 +200,74 @@ impl Snapshot {
                     .find(|(_, value)| found(value))
                     .map(|(_, value)| Hit::Attribute(value.clone()))
             })
+            .or_else(|| self.item(id).filter(|item| found(&item.note)).map(|item| Hit::Note(item.note.clone())))
+    }
+
+    pub(super) fn tag_hit(&self, tag: &Tag, link: &NodeTag) -> Hit {
+        let file = link.blob_id.and_then(|blob| {
+            let file = self.item_file(link.item_id, blob)?;
+            Some(link.inner_path.clone().unwrap_or_else(|| shown_name(file).to_owned()))
+        });
+        Hit::Tag { name: tag.name.clone(), file }
+    }
+
+    pub(crate) fn parts_with(&self, id: ItemId, found: impl Fn(&str) -> bool) -> Vec<Part> {
+        self.parts_where(id, |name, tags| found(name) || tags.iter().any(|tag| found(&tag.to_lowercase())))
+    }
+
+    pub(super) fn parts_where(&self, id: ItemId, keep: impl Fn(&str, &[&str]) -> bool) -> Vec<Part> {
+        let mut tagged: HashMap<(BlobId, Option<&str>), Vec<&str>> = HashMap::new();
+        for link in self.node_tags_of(id) {
+            if let (Some(blob), Some(tag)) = (link.blob_id, self.tag(link.tag_id)) {
+                tagged.entry((blob, link.inner_path.as_deref())).or_default().push(&tag.name);
+            }
+        }
+        let mut inside: HashMap<&str, usize> = HashMap::new();
+        let mut parts: Vec<Part> = Vec::new();
+        let part = |blob, inner: Option<Cow<str>>, path: &str, lower: &str, preview: Option<&String>, stands_alone| {
+            let tags: Vec<&str> = tagged.get(&(blob, inner.as_deref())).cloned().unwrap_or_default();
+            keep(base_name(lower), &tags).then(|| Part {
+                tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
+                node: FacetNode { item_id: id, blob_id: Some(blob), inner_path: inner.map(Cow::into_owned) },
+                path: path.to_owned(),
+                preview: preview.cloned(),
+                stands_alone,
+            })
+        };
+        for file in self.item_files(id) {
+            let kind = self.blob(file.blob_id).map(|blob| FileKind::from(blob.kind));
+            if let Some(kind @ (FileKind::Image | FileKind::Model)) = kind {
+                let (blob, member) = self.home_of(file);
+                let name = shown_name(file);
+                parts.extend(part(blob, member.map(Cow::Borrowed), name, &name.to_lowercase(), None, kind == FileKind::Model));
+            }
+        }
+        for (blob, member, summary) in self.located_packages(id) {
+            for ((path, lower), preview) in summary.paths.iter().zip(&summary.lower).zip(&summary.previews) {
+                let inner = match member {
+                    Some(member) => Cow::Owned(format!("{member}!/{path}")),
+                    None => Cow::Borrowed(path.as_str()),
+                };
+                let Some(part) = part(blob, Some(inner), path, lower, preview.as_ref(), lower.ends_with(".prefab")) else {
+                    continue;
+                };
+                match inside.get(path.as_str()) {
+                    None => {
+                        inside.insert(path, parts.len());
+                        parts.push(part);
+                    }
+                    Some(ix) if parts[*ix].tags.is_empty() && !part.tags.is_empty() => parts[*ix] = part,
+                    Some(_) => {}
+                }
+            }
+        }
+        parts.sort_by(|a, b| {
+            (!a.stands_alone, a.preview.is_none())
+                .cmp(&(!b.stands_alone, b.preview.is_none()))
+                .then_with(|| natural_cmp(a.name(), b.name()))
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        parts
     }
 
     pub fn main_file(&self, id: ItemId) -> Option<&ItemFile> {
@@ -213,16 +295,6 @@ impl Snapshot {
             .collect();
         tags.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.name.cmp(&b.0.name)));
         tags
-    }
-
-    pub fn values(&self, key: FacetKey) -> Vec<(String, usize)> {
-        tally(self.facts.values().flat_map(|facts| {
-            facts
-                .attributes
-                .iter()
-                .filter(move |(candidate, _)| *candidate == key)
-                .map(|(_, value)| value.clone())
-        }))
     }
 
     pub fn shops(&self) -> Vec<(String, usize)> {

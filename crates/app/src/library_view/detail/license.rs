@@ -9,7 +9,7 @@ use snowcase_core::ItemId;
 use snowcase_core::ingest::vn3::{Vn3Answer, Vn3Item};
 use snowcase_core::snapshot::{ItemLicense, Snapshot, Tone, shown_name};
 
-use super::present_path;
+use super::Place;
 use crate::i18n::tr;
 use crate::library_view::*;
 use crate::library_view::widgets::*;
@@ -172,7 +172,7 @@ impl LibraryView {
             body = body.child(group);
         }
         let zipped = !chosen.member.is_empty();
-        body = body.children(present_path(library, id, chosen.file.blob_id).map(|path| {
+        body = body.children(self.place(id, chosen.file.blob_id, library, cx).filter(|place| !place.offline).map(|Place { path, .. }| {
             Button::new("open-license")
                 .outline()
                 .small()

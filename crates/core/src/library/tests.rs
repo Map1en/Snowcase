@@ -373,6 +373,29 @@ fn a_tag_on_a_file_finds_its_item_and_spellings_share_one_tag() {
     assert_eq!(titles(&library.query(&tagged, SortKey::Name)), ["Gloves"]);
 }
 
+#[test]
+fn several_items_and_files_are_tagged_and_filed_in_one_go() {
+    let (dir, mut library) = sample();
+    let (gloves, hair) = (id_of(&library, "Gloves"), id_of(&library, "Hair"));
+    let file = FacetNode { item_id: gloves, blob_id: Some(library.files(gloves)[0].blob.id), inner_path: None };
+
+    library.tag_all(&[item_node(hair), file.clone()], &["winter", " ", "Black"]).unwrap();
+    let folder = library.create_folder(None, "Ready").unwrap().unwrap();
+    library.put_all_in_folder(&[gloves, hair], folder).unwrap();
+
+    let tags = |node: &FacetNode| library.tags_on(node).iter().map(|tag| tag.name.clone()).collect::<Vec<_>>();
+    assert_eq!(tags(&item_node(hair)), ["winter", "Black"]);
+    assert_eq!(tags(&file), ["winter", "Black"]);
+    assert!(tags(&item_node(gloves)).is_empty());
+    assert_eq!(library.count(&Scope::Folder(folder)), 2);
+    assert_matches_a_full_reload(&library, dir.path());
+
+    let gone = FacetNode { item_id: gloves, blob_id: Some(snowcase_store::BlobId(9999)), inner_path: None };
+    assert!(!library.has_node(&gone));
+    assert!(library.tag_all(&[item_node(hair), gone], &["summer"]).is_err());
+    assert_eq!(library.tags_on(&item_node(hair)).len(), 2, "a failed batch changes nothing");
+}
+
 fn facet(value: &str) -> FacetValue {
     FacetValue {
         value: value.into(),
@@ -381,27 +404,18 @@ fn facet(value: &str) -> FacetValue {
 }
 
 #[test]
-fn attribute_filters_narrow_by_category_and_target_and_list_their_values() {
+fn attributes_are_found_by_search_until_they_are_removed() {
     let (_dir, mut library) = sample();
     let gloves = id_of(&library, "Gloves");
-    let hair = id_of(&library, "Hair");
-    library.set_auto_facets(&item_node(gloves), FacetKey::Category, &[facet("Outfit")]).unwrap();
-    library.set_auto_facets(&item_node(hair), FacetKey::Category, &[facet("Hair")]).unwrap();
     library
         .set_auto_facets(&item_node(gloves), FacetKey::Target, &[facet("Mafuyu"), facet("Cian")])
         .unwrap();
-    library.set_auto_facets(&item_node(hair), FacetKey::Target, &[facet("Mafuyu")]).unwrap();
+    let found = |library: &Library| library.query(&Filter::search("cian"), SortKey::Name).len();
 
-    let query = |filter: Filter| titles(&library.query(&filter, SortKey::Name));
-    assert_eq!(query(Filter { category: Some("Hair".into()), ..Filter::default() }), ["Hair"]);
-    assert_eq!(query(Filter { target: Some("Mafuyu".into()), ..Filter::default() }), ["Gloves", "Hair"]);
-    assert_eq!(query(Filter { target: Some("Cian".into()), ..Filter::default() }), ["Gloves"]);
-    assert_eq!(library.values(FacetKey::Target), [("Mafuyu".to_owned(), 2), ("Cian".to_owned(), 1)]);
+    assert_eq!(found(&library), 1);
     assert_eq!(library.hit(gloves, "cia"), Some(Hit::Attribute("Cian".into())));
-
     library.remove_facet(&item_node(gloves), FacetKey::Target, "Cian").unwrap();
-    let cian = Filter { target: Some("Cian".into()), ..Filter::default() };
-    assert!(library.query(&cian, SortKey::Name).is_empty());
+    assert_eq!(found(&library), 0);
 }
 
 #[test]
@@ -464,8 +478,13 @@ fn merging_moves_files_tags_folders_and_user_values_and_drops_the_other_item() {
     library.set_auto_facets(&item_node(hair), FacetKey::Shop, &[value("Old Shop")]).unwrap();
     library.set_auto_facets(&item_node(gloves), FacetKey::Shop, &[value("Shop")]).unwrap();
 
+    let noted = |text: &str| ItemChanges { note: Some(text.into()), title: None };
+    library.update_item(hair, &noted("goes with the coat")).unwrap();
+    library.update_item(gloves, &noted("winter")).unwrap();
+
     library.merge_items(gloves, hair).unwrap();
 
+    assert_eq!(library.item(gloves).unwrap().note, "winter\ngoes with the coat");
     assert!(library.item(hair).is_none());
     assert_eq!(library.files(gloves).len(), 2);
     assert!(library.item_tags(gloves).iter().any(|tag| tag.name == "winter"));
@@ -492,7 +511,8 @@ fn linking_a_booth_page_sets_title_shop_link_and_a_stored_cover() {
         mime: "image/jpeg".into(),
     };
 
-    let unlinked = |library: &Library| library.query(&Filter::scope(Scope::Unlinked), SortKey::Name).iter().any(|item| item.id == gloves);
+    let only = Filter { unlinked: true, ..Filter::default() };
+    let unlinked = |library: &Library| library.query(&only, SortKey::Name).iter().any(|item| item.id == gloves);
     assert!(unlinked(&library));
 
     library.link_booth(gloves, &booth, Some(&picture), None).unwrap();
@@ -521,4 +541,34 @@ fn a_broken_cache_is_rebuilt_and_the_library_still_opens() {
     let library = Library::open(dir.path()).unwrap();
 
     assert_eq!(titles(&library.query(&Filter::default(), SortKey::Name)), titles_before);
+}
+
+#[test]
+fn recent_and_unsorted_views_follow_dates_tags_and_collections() {
+    let (_dir, mut library) = sample();
+    let (gloves, hair) = (id_of(&library, "Gloves"), id_of(&library, "Hair"));
+    let shown = |library: &Library, scope: Scope| titles(&library.query(&Filter::scope(scope), SortKey::Name)).join(" ");
+    assert_eq!(library.count(&Scope::Recent), 3);
+
+    let snapshot = Arc::make_mut(&mut library.snapshot);
+    snapshot.catalog.items.iter_mut().find(|item| item.id == hair).unwrap().created_at -= 8 * 24 * 60 * 60 * 1000;
+    snapshot.reindex();
+    assert_eq!(shown(&library, Scope::Recent), "cover Gloves", "counted back from the newest item, not from today");
+
+    let folder = library.create_folder(None, "Winter").unwrap().unwrap();
+    library.put_in_folder(hair, folder).unwrap();
+    let blob = library.files(gloves)[0].blob.id;
+    library.tag(&FacetNode { blob_id: Some(blob), ..item_node(gloves) }, "black").unwrap();
+    assert_eq!(shown(&library, Scope::Unsorted), "cover");
+}
+
+#[test]
+fn a_note_is_kept_and_found_by_search() {
+    let (_dir, mut library) = sample();
+    let gloves = id_of(&library, "Gloves");
+    library.update_item(gloves, &ItemChanges { note: Some("Winter commission".into()), title: None }).unwrap();
+
+    let filter = Filter::search("commission");
+    assert_eq!(titles(&library.query(&filter, SortKey::Name)), ["Gloves"]);
+    assert_eq!(library.reason(gloves, &filter), Some(Hit::Note("Winter commission".into())));
 }

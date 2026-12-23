@@ -1,13 +1,13 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
 use gpui_kit::*;
-use snowcase_core::StoreError;
+use snowcase_core::{RootId, StoreError};
 use snowcase_core::ingest::names::CodePage;
-use snowcase_core::ingest::scan::read_root;
+use snowcase_core::ingest::scan::{read_root, readable};
 use snowcase_core::library::{Library, Outcome, ScanReport, Work, run};
 use snowcase_core::snapshot::Snapshot;
 
@@ -59,6 +59,7 @@ struct Scanning {
     running: bool,
     last: Option<Instant>,
     unsupported: Vec<String>,
+    offline: Vec<(RootId, PathBuf)>,
 }
 
 pub struct LibraryChanged;
@@ -145,6 +146,10 @@ impl LibraryStore {
         &self.scanning.unsupported
     }
 
+    pub fn is_offline(&self, root: RootId) -> bool {
+        self.scanning.offline.iter().any(|(id, _)| *id == root)
+    }
+
     pub fn scan(&mut self, new_root: Option<PathBuf>, cx: &mut Context<Self>) {
         let has_roots = self.snapshot().is_some_and(|library| !library.roots().is_empty());
         if self.scanning.running || (new_root.is_none() && !has_roots) {
@@ -154,20 +159,31 @@ impl LibraryStore {
         cx.notify();
         let code_page = system_code_page();
         let prepared = self.change(cx, |library| {
-            let roots: Vec<PathBuf> = library.roots().iter().map(|(root, _)| PathBuf::from(&root.path)).collect();
+            let roots: Vec<(RootId, PathBuf)> =
+                library.roots().iter().map(|(root, _)| (root.id, PathBuf::from(&root.path))).collect();
             Ok((roots, library.archive_cache()))
         });
         cx.spawn(async move |this, cx| {
             let mut unsupported = None;
-            if let Some((mut roots, cache)) = prepared.await {
-                if let Some(root) = new_root.filter(|root| !roots.contains(root)) {
-                    roots.push(root);
-                }
+            if let Some((known, cache)) = prepared.await {
+                let listed: Vec<PathBuf> = known.iter().map(|(_, root)| root.clone()).collect();
+                let (roots, offline) = cx
+                    .background_spawn(async move {
+                        let (online, offline): (Vec<_>, Vec<_>) = known.into_iter().partition(|(_, root)| readable(root));
+                        let mut roots: Vec<PathBuf> = online.into_iter().map(|(_, root)| root).collect();
+                        roots.extend(new_root.filter(|root| !roots.contains(root) && readable(root)));
+                        (roots, offline)
+                    })
+                    .await;
+                this.update(cx, |this, cx| {
+                    this.scanning.offline = offline;
+                    cx.notify();
+                })
+                .ok();
                 let scans = cx
                     .background_spawn(async move {
                         roots
                             .iter()
-                            .filter(|root| root.is_dir())
                             .map(|root| read_root(root, code_page, &cache))
                             .collect::<Vec<_>>()
                     })
@@ -177,6 +193,11 @@ impl LibraryStore {
                         let mut report = ScanReport::default();
                         for scan in scans {
                             let root = scan.root.clone();
+                            let removed = listed.contains(&root)
+                                && !library.roots().iter().any(|(kept, _)| Path::new(&kept.path) == root);
+                            if removed {
+                                continue;
+                            }
                             report.absorb(&root, library.apply_scan(scan)?);
                         }
                         Ok(report.unsupported)
@@ -303,8 +324,9 @@ impl LibraryStore {
     }
 }
 
-async fn run_stage(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, stage: Stage, work: Vec<Work>) -> bool {
+async fn run_stage(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, stage: Stage, mut work: Vec<Work>) -> bool {
     this.update(cx, |this, cx| {
+        work.retain(|item| !this.scanning.offline.iter().any(|(_, root)| item.path.starts_with(root)));
         let progress = &mut this.background.progress;
         progress.stage = stage;
         progress.since = Some((cx.background_executor().now(), 0));

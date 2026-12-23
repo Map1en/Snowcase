@@ -32,7 +32,7 @@ macro_rules! id_type {
     )*};
 }
 
-id_type!(ItemId, SourceId, RootId, BlobId, LocationId, FacetId, TagId, NodeTagId, FolderId);
+id_type!(ItemId, SourceId, RootId, BlobId, LocationId, FacetId, TagId, NodeTagId, FolderId, ConditionId);
 
 #[derive(Debug, thiserror::Error)]
 #[error("unknown {kind} value {value:?}")]
@@ -109,6 +109,12 @@ text_enum!(LocationState {
 text_enum!(LinkedBy {
     User => "user",
     Auto => "auto",
+});
+
+text_enum!(ConditionKind {
+    Wearer => "wearer",
+    Part => "part",
+    License => "license",
 });
 
 text_enum!(ImageOrigin {
@@ -335,6 +341,15 @@ pub struct Folder {
 pub struct ItemFolder {
     pub item_id: ItemId,
     pub folder_id: FolderId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Queryable, Selectable)]
+#[diesel(table_name = condition, check_for_backend(Sqlite))]
+pub struct StoredCondition {
+    pub id: ConditionId,
+    pub kind: ConditionKind,
+    pub name: String,
+    pub rule: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

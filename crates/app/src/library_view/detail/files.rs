@@ -6,7 +6,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Hit, PackageSummary, Snapshot, shown_name};
-use snowcase_core::{BlobId, ItemId, LocationState};
+use snowcase_core::{BlobId, ItemId};
 
 use crate::i18n::tr;
 use crate::library_view::*;
@@ -27,12 +27,16 @@ pub(crate) struct Tree<'a> {
 impl LibraryView {
     pub(crate) fn render_files(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let hit = library.hit(id, &self.filter.search);
+        let row = self.rows.iter().position(|row| *row == id);
+        let shown = self.part.as_ref().or_else(|| self.parts.get(row?)?.first()).map(|part| part.path.clone());
+        let hit = if shown.is_none() { library.reason(id, &self.filter) } else { None };
         let hit_path = match &hit {
+            _ if shown.is_some() => shown.clone(),
             Some(Hit::Package { path, .. }) => Some(path.clone()),
             _ => None,
         };
         let hit_file = match hit {
+            _ if shown.is_some() => shown.clone(),
             Some(Hit::File(name)) => Some(name),
             Some(Hit::Package { file, .. }) => Some(file),
             Some(Hit::Tag { file, .. }) => file,
@@ -43,11 +47,10 @@ impl LibraryView {
         let mut package_rows = 0usize;
         for (ix, file) in library.files(id).into_iter().enumerate() {
             let name = shown_name(file.file).to_owned();
-            let present = file
-                .locations
-                .iter()
-                .find(|location| location.state == LocationState::Present)
-                .map(|location| library.location_path(location));
+            let place = self.place_of(&file.locations, library, cx);
+            let missing = place.is_none();
+            let offline = place.as_ref().is_some_and(|place| place.offline);
+            let present = place.filter(|place| !place.offline).map(|place| place.path);
             let tags: Vec<String> = library
                 .file_tags(id, file.blob.id)
                 .into_iter()
@@ -83,7 +86,8 @@ impl LibraryView {
                     .when(file.file.extracted_from_blob_id.is_some(), |this| {
                         this.child(badge(tr!(cx, "file.extracted"), theme))
                     })
-                    .when(present.is_none(), |this| this.child(badge(tr!(cx, "file.missing"), theme)))
+                    .when(missing, |this| this.child(badge(tr!(cx, "file.missing"), theme)))
+                    .when(offline, |this| this.child(badge(tr!(cx, "root.offline"), theme)))
                     .children(tags.into_iter().map(|tag| badge(tag, theme)))
                     .child(
                         div()
@@ -210,12 +214,10 @@ impl LibraryView {
             }
         }
         for (n, file) in entries.files.iter().enumerate() {
-            if n == TREE_FILES {
-                let more = tr!(cx, "tree.more", count = entries.files.len() - TREE_FILES);
-                out.push(div().pl(indent).text_xs().text_color(theme.muted_foreground).child(more).into_any_element());
-                break;
-            }
             let highlighted = tree.hit == Some(*file);
+            if n >= TREE_FILES && !highlighted {
+                continue;
+            }
             out.push(
                 div()
                     .id(("tree-file", rows.1))
@@ -229,6 +231,11 @@ impl LibraryView {
                     .into_any_element(),
             );
             rows.1 += 1;
+        }
+        let hidden = entries.files.iter().skip(TREE_FILES).filter(|file| tree.hit != Some(**file)).count();
+        if hidden > 0 {
+            let more = tr!(cx, "tree.more", count = hidden);
+            out.push(div().pl(indent).text_xs().text_color(theme.muted_foreground).child(more).into_any_element());
         }
         out
     }

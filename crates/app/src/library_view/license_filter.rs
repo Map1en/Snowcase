@@ -2,6 +2,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::*;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::ingest::vn3::{Vn3Answer, Vn3Item};
 use snowcase_core::snapshot::{LicenseCondition, LicenseMarks};
@@ -117,5 +118,16 @@ impl LibraryView {
                     .child(Select::new(&self.license_item).id("license-item").placeholder(tr!(cx, "license.pick_item")).small()),
             )
             .children(options)
+            .when(!self.filter.license.is_empty(), |this| {
+                this.child(
+                    h_flex().child(
+                        Button::new("save-license-condition")
+                            .outline()
+                            .xsmall()
+                            .label(tr!(cx, "condition.keep"))
+                            .on_click(cx.listener(|this, _, window, cx| this.draft_license(window, cx))),
+                    ),
+                )
+            })
     }
 }

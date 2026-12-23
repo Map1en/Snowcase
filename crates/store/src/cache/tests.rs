@@ -5,7 +5,7 @@ fn asset(guid: &str, path: &str) -> PackageAsset {
         guid: guid.into(),
         path: path.into(),
         is_file: true,
-        has_preview: false,
+        preview: path.ends_with(".prefab").then(|| "ab12".into()),
     }
 }
 

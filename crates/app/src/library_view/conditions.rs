@@ -1,0 +1,291 @@
+use gpui_kit::component::button::*;
+use gpui_kit::component::input::{Input, InputEvent};
+use gpui_kit::component::*;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use snowcase_core::snapshot::{Condition, LicenseCondition, Rule, Snapshot};
+use snowcase_core::{ConditionId, ConditionKind};
+
+use crate::i18n::tr;
+use crate::library_view::*;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Draft {
+    pub id: Option<ConditionId>,
+    pub kind: ConditionKind,
+    pub terms: Vec<LicenseCondition>,
+    pub search: String,
+}
+
+fn kind_label(kind: ConditionKind, cx: &App) -> SharedString {
+    match kind {
+        ConditionKind::Wearer => tr!(cx, "condition.wearer"),
+        ConditionKind::Part => tr!(cx, "condition.part"),
+        ConditionKind::License => tr!(cx, "license.label"),
+    }
+}
+
+fn terms_text(terms: &[LicenseCondition], cx: &App) -> String {
+    terms
+        .iter()
+        .map(|term| {
+            let answers: Vec<SharedString> = term.accepted.iter().map(|answer| answer_label(*answer, cx)).collect();
+            format!("{}: {}", item_label(term.item, cx), answers.join(" / "))
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+impl LibraryView {
+    fn open_draft(&mut self, draft: Draft, name: &str, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.condition_name.update(cx, |input, cx| input.set_value(name.to_owned(), window, cx));
+        self.condition_words.update(cx, |input, cx| input.set_value(words.to_owned(), window, cx));
+        self.draft = Some(draft);
+        cx.notify();
+    }
+
+    pub(crate) fn draft_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let search = self.filter.search.trim().to_owned();
+        let draft = Draft { id: None, kind: ConditionKind::Part, terms: Vec::new(), search: search.clone() };
+        self.open_draft(draft, &search, &search, window, cx);
+    }
+
+    pub(crate) fn draft_license(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let terms = self.filter.license.clone();
+        let name = terms_text(&terms, cx);
+        self.open_draft(Draft { id: None, kind: ConditionKind::License, terms, search: String::new() }, &name, "", window, cx);
+    }
+
+    fn draft_saved(&mut self, condition: &Condition, window: &mut Window, cx: &mut Context<Self>) {
+        let (words, terms) = match &condition.rule {
+            Rule::Words(words) => (words.join("，"), Vec::new()),
+            Rule::License(terms) => (String::new(), terms.clone()),
+        };
+        self.open_draft(Draft { id: Some(condition.id), kind: condition.kind, terms, search: String::new() }, &condition.name, &words, window, cx);
+    }
+
+    pub(crate) fn draft_typed(&mut self, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            InputEvent::PressEnter { .. } => self.save_draft(window, cx),
+            InputEvent::Change => cx.notify(),
+            _ => {}
+        }
+    }
+
+    fn save_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.draft.clone().filter(|draft| !self.saving_condition && self.draft_ready(draft, cx)) else {
+            return;
+        };
+        self.saving_condition = true;
+        cx.notify();
+        let name = self.condition_name.read(cx).value().to_string();
+        let words = self.condition_words.read(cx).value().to_string();
+        let rule = match draft.kind {
+            ConditionKind::License => Rule::License(draft.terms.clone()),
+            _ => Rule::Words(words.split(TAG_SEPARATORS).map(str::to_owned).collect()),
+        };
+        let saved = self
+            .store
+            .update(cx, |store, cx| store.change(cx, move |library| library.save_condition(draft.id, draft.kind, &name, rule)));
+        cx.spawn_in(window, async move |this, cx| {
+            let saved = saved.await.flatten();
+            this.update_in(cx, |this, window, cx| {
+                this.saving_condition = false;
+                cx.notify();
+                let Some(id) = saved else {
+                    return;
+                };
+                if this.draft.as_ref() == Some(&draft) {
+                    this.draft = None;
+                }
+                if draft.id.is_none() {
+                    this.editing_conditions = false;
+                    this.filter.conditions.push(id);
+                    if draft.kind == ConditionKind::License {
+                        if this.filter.license == draft.terms {
+                            this.filter.license.clear();
+                        }
+                    } else if this.filter.search.trim() == draft.search {
+                        this.search.update(cx, |input, cx| input.set_value("", window, cx));
+                        this.filter.search.clear();
+                    }
+                }
+                this.open_hits.clear();
+                this.refresh(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn draft_ready(&self, draft: &Draft, cx: &App) -> bool {
+        let words = self.condition_words.read(cx).value();
+        let worded = draft.kind == ConditionKind::License || words.split(TAG_SEPARATORS).any(|word| !word.trim().is_empty());
+        worded && !self.condition_name.read(cx).value().trim().is_empty()
+    }
+
+    fn delete_draft(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.draft.take().and_then(|draft| draft.id) {
+            self.filter.conditions.retain(|active| *active != id);
+            self.change(cx, move |library| library.delete_condition(id));
+        }
+        self.refresh(cx);
+    }
+
+    fn toggle_condition(&mut self, id: ConditionId, cx: &mut Context<Self>) {
+        let active = &mut self.filter.conditions;
+        match active.iter().position(|seen| *seen == id) {
+            Some(ix) => {
+                active.remove(ix);
+            }
+            None => active.push(id),
+        }
+        self.open_hits.clear();
+        self.refresh(cx);
+    }
+
+    pub(crate) fn render_conditions(&self, library: &Snapshot, cx: &Context<Self>) -> Option<Div> {
+        if library.conditions().is_empty() && self.draft.is_none() {
+            return None;
+        }
+        let theme = cx.theme();
+        let groups = ConditionKind::ALL.iter().filter_map(|&kind| {
+            let chips: Vec<Button> = library
+                .conditions()
+                .iter()
+                .filter(|condition| condition.kind == kind)
+                .map(|condition| self.render_condition(condition, cx))
+                .collect();
+            (!chips.is_empty()).then(|| {
+                h_flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .items_center()
+                    .child(div().text_xs().text_color(theme.muted_foreground).child(kind_label(kind, cx)))
+                    .children(chips)
+            })
+        });
+        let row = h_flex()
+            .id("conditions")
+            .test_support()
+            .flex_wrap()
+            .gap_x_4()
+            .gap_y_1()
+            .items_center()
+            .px_4()
+            .pb_2()
+            .children(groups)
+            .when(!self.filter.conditions.is_empty(), |this| {
+                this.child(Button::new("conditions-clear").ghost().xsmall().label(tr!(cx, "condition.clear")).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.filter.conditions.clear();
+                        this.refresh(cx);
+                    }),
+                ))
+            })
+            .when(!library.conditions().is_empty(), |this| {
+                this.child(
+                    Button::new("conditions-edit")
+                        .ghost()
+                        .xsmall()
+                        .label(tr!(cx, if self.editing_conditions { "condition.done" } else { "condition.edit" }))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.editing_conditions = !this.editing_conditions;
+                            this.draft = None;
+                            cx.notify();
+                        })),
+                )
+            });
+        Some(v_flex().child(row).children(self.draft.as_ref().map(|draft| self.render_draft(draft, cx))))
+    }
+
+    fn render_condition(&self, condition: &Condition, cx: &Context<Self>) -> Button {
+        let id = condition.id;
+        let editing = self.editing_conditions;
+        let tip = match &condition.rule {
+            Rule::Words(words) => words.join(" / "),
+            Rule::License(terms) => terms_text(terms, cx),
+        };
+        let button = Button::new(("condition", id.0 as usize))
+            .small()
+            .compact()
+            .label(if editing { format!("✎ {}", condition.name) } else { condition.name.clone() })
+            .tooltip(tip);
+        let button = if self.filter.conditions.contains(&id) && !editing { button.primary() } else { button.outline() };
+        let condition = condition.clone();
+        button.on_click(cx.listener(move |this, _, window, cx| {
+            if this.editing_conditions {
+                this.draft_saved(&condition, window, cx);
+            } else {
+                this.toggle_condition(id, cx);
+            }
+        }))
+    }
+
+    fn render_draft(&self, draft: &Draft, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let fields = if draft.kind == ConditionKind::License {
+            div().text_xs().text_color(theme.muted_foreground).child(terms_text(&draft.terms, cx)).into_any_element()
+        } else {
+            let kinds = [ConditionKind::Wearer, ConditionKind::Part];
+            h_flex()
+                .flex_wrap()
+                .gap_2()
+                .child(div().w(px(340.)).child(Input::new(&self.condition_words).id("condition-words").small()))
+                .child(
+                    ButtonGroup::new("condition-kind")
+                        .outline()
+                        .small()
+                        .children(kinds.map(|kind| {
+                            Button::new(SharedString::from(format!("condition-kind-{}", kind.as_str())))
+                                .label(kind_label(kind, cx))
+                                .selected(draft.kind == kind)
+                        }))
+                        .on_click(cx.listener(move |this, selected: &Vec<usize>, _, cx| {
+                            if let (Some(draft), Some(kind)) = (&mut this.draft, selected.first().and_then(|ix| kinds.get(*ix))) {
+                                draft.kind = *kind;
+                            }
+                            cx.notify();
+                        })),
+                )
+                .into_any_element()
+        };
+        h_flex()
+            .id("condition-draft")
+            .test_support()
+            .flex_wrap()
+            .gap_2()
+            .items_center()
+            .px_4()
+            .py_2()
+            .border_t_1()
+            .border_color(theme.border)
+            .bg(theme.primary.opacity(0.04))
+            .child(div().w(px(160.)).child(Input::new(&self.condition_name).id("condition-name").small()))
+            .child(fields)
+            .child(
+                Button::new("condition-save")
+                    .primary()
+                    .small()
+                    .label(tr!(cx, "condition.save"))
+                    .loading(self.saving_condition)
+                    .disabled(self.saving_condition || !self.draft_ready(draft, cx))
+                    .on_click(cx.listener(|this, _, window, cx| this.save_draft(window, cx))),
+            )
+            .when(draft.id.is_some(), |this| {
+                this.child(
+                    Button::new("condition-delete")
+                        .ghost()
+                        .small()
+                        .label(tr!(cx, "action.remove"))
+                        .on_click(cx.listener(|this, _, _, cx| this.delete_draft(cx))),
+                )
+            })
+            .child(Button::new("condition-cancel").ghost().small().label(tr!(cx, "action.cancel")).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.draft = None;
+                    cx.notify();
+                },
+            )))
+    }
+}

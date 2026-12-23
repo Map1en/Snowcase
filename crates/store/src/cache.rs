@@ -12,7 +12,7 @@ use snowcase_formats::PackageAsset;
 use crate::{Result, StoreError};
 
 const CACHE: &str = "cache.db";
-const VERSION: i32 = 1;
+const VERSION: i32 = 2;
 
 diesel::table! {
     package (fingerprint, member) {
@@ -29,7 +29,7 @@ diesel::table! {
         guid -> Text,
         path -> Text,
         is_file -> Bool,
-        has_preview -> Bool,
+        preview -> Nullable<Text>,
     }
 }
 
@@ -142,7 +142,7 @@ impl Cache {
                  guid TEXT NOT NULL,
                  path TEXT NOT NULL,
                  is_file BOOLEAN NOT NULL,
-                 has_preview BOOLEAN NOT NULL,
+                 preview TEXT,
                  PRIMARY KEY (fingerprint, member, guid)
              );
              CREATE TABLE IF NOT EXISTS license (
@@ -210,13 +210,19 @@ impl Cache {
                             package_asset::guid.eq(&asset.guid),
                             package_asset::path.eq(&asset.path),
                             package_asset::is_file.eq(asset.is_file),
-                            package_asset::has_preview.eq(asset.has_preview),
+                            package_asset::preview.eq(&asset.preview),
                         ))
                         .execute(conn)?;
                 }
             }
             Ok::<_, diesel::result::Error>(())
         })?;
+        Ok(())
+    }
+
+    pub fn forget_packages(&mut self) -> Result<()> {
+        diesel::delete(package::table).execute(&mut self.conn)?;
+        diesel::delete(package_asset::table).execute(&mut self.conn)?;
         Ok(())
     }
 
@@ -328,16 +334,16 @@ impl Cache {
         let packages: Vec<(String, String, Option<String>)> = package::table
             .order((package::fingerprint, package::member))
             .load(&mut self.conn)?;
-        let assets: Vec<(String, String, String, String, bool, bool)> = package_asset::table
+        let assets: Vec<(String, String, String, String, bool, Option<String>)> = package_asset::table
             .order((package_asset::fingerprint, package_asset::member, package_asset::guid))
             .load(&mut self.conn)?;
         let mut grouped: HashMap<(String, String), Vec<PackageAsset>> = HashMap::new();
-        for (fingerprint, member, guid, path, is_file, has_preview) in assets {
+        for (fingerprint, member, guid, path, is_file, preview) in assets {
             grouped.entry((fingerprint, member)).or_default().push(PackageAsset {
                 guid,
                 path,
                 is_file,
-                has_preview,
+                preview,
             });
         }
         Ok(packages

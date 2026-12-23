@@ -32,6 +32,12 @@ pub fn empty() -> Fixture {
     Fixture { library, dir }
 }
 
+const PREVIEW: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4,
+    0x89, 0, 0, 0, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f, 0, 5, 0, 1, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0, 0, 0,
+    0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
 pub const ASSET_FILES: [&str; 2] = ["Outfit.unitypackage", "cover.png"];
 
 pub fn asset_dir() -> tempfile::TempDir {
@@ -42,10 +48,19 @@ pub fn asset_dir() -> tempfile::TempDir {
 }
 
 pub fn unitypackage(paths: &[&str]) -> Vec<u8> {
+    package_with(paths, None)
+}
+
+pub fn unitypackage_with_previews(paths: &[&str]) -> Vec<u8> {
+    package_with(paths, Some(PREVIEW))
+}
+
+fn package_with(paths: &[&str], preview: Option<&[u8]>) -> Vec<u8> {
     let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
     for (n, path) in paths.iter().enumerate() {
         let guid = format!("{n:032x}");
-        for (name, data) in [("pathname", path.as_bytes()), ("asset", b"data".as_slice())] {
+        let members = [("pathname", path.as_bytes()), ("asset", b"data".as_slice())];
+        for (name, data) in members.into_iter().chain(preview.map(|bytes| ("preview.png", bytes))) {
             let mut header = tar::Header::new_gnu();
             header.set_size(data.len() as u64);
             header.set_mode(0o644);

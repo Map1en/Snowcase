@@ -52,7 +52,7 @@ impl Library {
         let mut report = ScanReport::default();
         for root in roots {
             let root = Path::new(&root);
-            if root.is_dir() {
+            if scan::readable(root) {
                 let scanned = self.scan_root(root, code_page)?;
                 report.absorb(root, scanned);
             }
@@ -136,7 +136,7 @@ impl Library {
                 arrivals.entry((file.size, file.modified_ms)).or_default().push(file);
             }
             let mut gone = Vec::new();
-            for path in &changes.missing {
+            for path in changes.missing.iter().filter(|path| !walk.unread(path)) {
                 let k = by_path[path.as_str()];
                 match arrivals.get_mut(&(k.size, k.modified_ms)).and_then(|files| (!files.is_empty()).then(|| files.remove(0))) {
                     Some(target) => {
@@ -269,10 +269,19 @@ impl Library {
             }
             for (blob_id, files) in &owners {
                 for (item, from) in files {
-                    if from.is_some_and(|archive| lost_archives.contains(&archive)) && !lost_archives.contains(blob_id) {
-                        store.set_extracted_from(*item, *blob_id, None)?;
-                        touched.insert(*item);
+                    let Some(archive) = from.filter(|archive| lost_archives.contains(archive) && !lost_archives.contains(blob_id)) else {
+                        continue;
+                    };
+                    let member = catalog
+                        .files
+                        .iter()
+                        .find(|file| file.item_id == *item && file.blob_id == *blob_id)
+                        .and_then(|file| file.extracted_from_path.as_deref());
+                    if let Some(member) = member {
+                        store.move_tags_out_of_archive(*item, archive, member, *blob_id)?;
                     }
+                    store.set_extracted_from(*item, *blob_id, None)?;
+                    touched.insert(*item);
                 }
             }
             Ok(report)

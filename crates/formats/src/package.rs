@@ -8,10 +8,15 @@ pub struct PackageAsset {
     pub guid: String,
     pub path: String,
     pub is_file: bool,
-    pub has_preview: bool,
+    pub preview: Option<String>,
 }
 
-pub fn list_unitypackage(reader: impl Read) -> std::io::Result<Vec<PackageAsset>> {
+const PREVIEW_LIMIT: u64 = 256 * 1024;
+
+pub fn list_unitypackage(
+    reader: impl Read,
+    mut keep_preview: impl FnMut(&[u8]) -> Option<String>,
+) -> std::io::Result<Vec<PackageAsset>> {
     let mut archive = tar::Archive::new(GzDecoder::new(reader));
     let mut assets: BTreeMap<String, PackageAsset> = BTreeMap::new();
     for entry in archive.entries()? {
@@ -36,7 +41,11 @@ pub fn list_unitypackage(reader: impl Read) -> std::io::Result<Vec<PackageAsset>
                 asset.path = text.lines().next().unwrap_or_default().trim_end_matches('\r').to_owned();
             }
             "asset" => asset.is_file = true,
-            "preview.png" => asset.has_preview = true,
+            "preview.png" if entry.size() <= PREVIEW_LIMIT => {
+                let mut bytes = Vec::new();
+                entry.read_to_end(&mut bytes)?;
+                asset.preview = keep_preview(&bytes);
+            }
             _ => {}
         }
     }

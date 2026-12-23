@@ -1,8 +1,11 @@
+mod conditions;
 mod detail;
 mod disk;
 mod grid;
+mod hits;
 mod license_filter;
 mod nav;
+mod organize;
 mod status_bar;
 mod top_bar;
 mod widgets;
@@ -11,14 +14,14 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::select::{SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::*;
 use gpui_kit::*;
 use snowcase_core::ingest::files::{collect_files, inspect_file};
 use snowcase_core::library::Library;
-use snowcase_core::snapshot::{Filter, Scope, SortKey};
-use snowcase_core::{FacetKey, ItemId, StoreError};
+use snowcase_core::snapshot::{Filter, Part, Scope, SortKey};
+use snowcase_core::{FacetNode, FolderId, ItemId, StoreError, TagId};
 
 use crate::i18n::{Locale, tr};
 use crate::library_store::{LibraryChanged, LibraryStore};
@@ -73,8 +76,6 @@ pub(crate) type Choices = Entity<SelectState<Vec<Choice>>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FilterField {
-    Category,
-    Target,
     Shop,
     Tag,
 }
@@ -90,7 +91,19 @@ pub struct LibraryView {
     nav_open: bool,
     more_filters: bool,
     rows: Vec<ItemId>,
+    parts: Vec<Vec<Part>>,
+    open_hits: HashSet<ItemId>,
     selected: Option<ItemId>,
+    part: Option<Part>,
+    looking_for_parts: bool,
+    chosen: BTreeSet<FacetNode>,
+    draft: Option<conditions::Draft>,
+    editing_conditions: bool,
+    saving_condition: bool,
+    condition_name: Entity<InputState>,
+    condition_words: Entity<InputState>,
+    batch_input: Entity<InputState>,
+    batch_folder: Choices,
     grid_width: Pixels,
     grid_scroll: VirtualListScrollHandle,
     search: Entity<InputState>,
@@ -98,6 +111,12 @@ pub struct LibraryView {
     folder_input: Entity<InputState>,
     booth_input: Entity<InputState>,
     booth_status: Option<BoothStatus>,
+    note_input: Entity<TextareaState>,
+    unsaved_notes: HashMap<ItemId, (u64, String)>,
+    note_edits: u64,
+    closing: bool,
+    note_pause: Option<Task<()>>,
+    all_tags: bool,
     selects: Vec<(FilterField, Choices)>,
     pending_imports: usize,
     last_failures: usize,
@@ -151,8 +170,13 @@ impl LibraryView {
         let tag_input = cx.new(|cx| InputState::new(window, cx));
         let folder_input = cx.new(|cx| InputState::new(window, cx));
         let booth_input = cx.new(|cx| InputState::new(window, cx));
+        let note_input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6));
+        let batch_input = cx.new(|cx| InputState::new(window, cx));
+        let condition_name = cx.new(|cx| InputState::new(window, cx));
+        let condition_words = cx.new(|cx| InputState::new(window, cx));
+        let batch_folder = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
         let selects: Vec<(FilterField, Choices)> =
-            [FilterField::Category, FilterField::Target, FilterField::Shop, FilterField::Tag]
+            [FilterField::Shop, FilterField::Tag]
                 .into_iter()
                 .map(|field| (field, cx.new(|cx| SelectState::new(Vec::new(), None, window, cx))))
                 .collect();
@@ -163,6 +187,7 @@ impl LibraryView {
             cx.subscribe_in(&store, window, |this, _, _: &LibraryChanged, window, cx| {
                 this.refresh_choices(window, cx);
                 this.refresh(cx);
+                this.show_note(window, cx);
                 this.leave_removed_root(cx);
                 this.refresh_disk(cx);
             }),
@@ -181,6 +206,8 @@ impl LibraryView {
             cx.subscribe_in(&search, window, |this, input, event, _, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.filter.search = input.read(cx).value().to_string();
+                    this.open_hits.clear();
+                    this.part = None;
                     this.refresh(cx);
                 }
             }),
@@ -208,6 +235,23 @@ impl LibraryView {
                     let text = input.read(cx).value().to_string();
                     this.link_booth(id, &text, cx);
                 }
+            }),
+            cx.subscribe_in(&note_input, window, |this, _, event, _, cx| this.note_typed(event, cx)),
+            cx.subscribe_in(&condition_name, window, |this, _, event, window, cx| this.draft_typed(event, window, cx)),
+            cx.subscribe_in(&condition_words, window, |this, _, event, window, cx| this.draft_typed(event, window, cx)),
+            cx.subscribe_in(&batch_input, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.tag_chosen(window, cx);
+                }
+            }),
+            cx.subscribe_in(&batch_folder, window, |this, select, event: &SelectEvent<Vec<Choice>>, window, cx| {
+                let SelectEvent::Confirm(Some(folder)) = event else {
+                    return;
+                };
+                if let Ok(folder) = folder.parse() {
+                    this.file_chosen(FolderId(folder), cx);
+                }
+                select.update(cx, |select, cx| select.set_selected_index(None, window, cx));
             }),
             cx.subscribe_in(&folder_input, window, |this, input, event, window, cx| {
                 let (InputEvent::PressEnter { .. }, Some(id)) = (event, this.selected) else {
@@ -248,7 +292,19 @@ impl LibraryView {
             nav_open: true,
             more_filters: false,
             rows: Vec::new(),
+            parts: Vec::new(),
+            open_hits: HashSet::new(),
             selected: None,
+            part: None,
+            looking_for_parts: false,
+            chosen: BTreeSet::new(),
+            draft: None,
+            editing_conditions: false,
+            saving_condition: false,
+            condition_name,
+            condition_words,
+            batch_input,
+            batch_folder,
             grid_width: px(0.),
             grid_scroll: VirtualListScrollHandle::new(),
             search,
@@ -256,6 +312,12 @@ impl LibraryView {
             folder_input,
             booth_input,
             booth_status: None,
+            note_input,
+            unsaved_notes: HashMap::new(),
+            note_edits: 0,
+            closing: false,
+            note_pause: None,
+            all_tags: false,
             selects,
             pending_imports: 0,
             last_failures: 0,
@@ -277,6 +339,10 @@ impl LibraryView {
         view.refresh_choices(window, cx);
         view.refresh(cx);
         view.scan(None, cx);
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            weak.update(cx, |this, cx| this.may_close(window, cx)).unwrap_or(true)
+        });
         view
     }
 
@@ -286,10 +352,15 @@ impl LibraryView {
             (&self.tag_input, "tag.placeholder"),
             (&self.folder_input, "folder.placeholder"),
             (&self.booth_input, "booth.placeholder"),
+            (&self.batch_input, "batch.tags"),
+            (&self.condition_name, "condition.name"),
+            (&self.condition_words, "condition.words"),
         ] {
             let placeholder = tr!(cx, key);
             input.update(cx, |input, cx| input.set_placeholder(placeholder, window, cx));
         }
+        let placeholder = tr!(cx, "note.placeholder");
+        self.note_input.update(cx, |input, cx| input.set_placeholder(placeholder, window, cx));
     }
 
     pub(crate) fn save_view(&self, cx: &mut App) {
@@ -299,27 +370,30 @@ impl LibraryView {
 
     pub(crate) fn set_filter(&mut self, field: FilterField, value: Option<String>) {
         match field {
-            FilterField::Category => self.filter.category = value,
-            FilterField::Target => self.filter.target = value,
             FilterField::Shop => self.filter.shop = value,
             FilterField::Tag => {
-                self.filter.tag = value.and_then(|value| value.parse().ok()).map(snowcase_core::TagId);
+                let tag = value.and_then(|value| value.parse().ok()).map(TagId);
+                if self.filter.tag != tag {
+                    self.filter.tag = tag;
+                    self.open_hits.clear();
+                }
             }
         }
     }
 
-    pub(crate) fn clear_filter(&mut self, field: FilterField, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn pick_filter(&mut self, field: FilterField, value: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((_, select)) = self.selects.iter().find(|(candidate, _)| *candidate == field) {
-            select.update(cx, |select, cx| select.set_selected_index(None, window, cx));
+            select.update(cx, |select, cx| match &value {
+                Some(value) => select.set_selected_value(value, window, cx),
+                None => select.set_selected_index(None, window, cx),
+            });
         }
-        self.set_filter(field, None);
+        self.set_filter(field, value);
         self.refresh(cx);
     }
 
     pub(crate) fn active_filters(&self) -> Vec<(FilterField, String)> {
         [
-            (FilterField::Category, self.filter.category.clone()),
-            (FilterField::Target, self.filter.target.clone()),
             (FilterField::Shop, self.filter.shop.clone()),
             (FilterField::Tag, self.filter.tag.map(|tag| tag.0.to_string())),
         ]
@@ -342,8 +416,6 @@ impl LibraryView {
                 .collect()
         };
         let choices: Vec<(FilterField, Vec<Choice>)> = vec![
-            (FilterField::Category, counted(library.values(FacetKey::Category))),
-            (FilterField::Target, counted(library.values(FacetKey::Target))),
             (FilterField::Shop, counted(library.shops())),
             (
                 FilterField::Tag,
@@ -357,6 +429,12 @@ impl LibraryView {
                     .collect(),
             ),
         ];
+        let folders = library
+            .folder_tree()
+            .into_iter()
+            .map(|row| Choice { value: row.folder.id.0.to_string(), title: row.folder.name.clone().into() })
+            .collect();
+        self.batch_folder.update(cx, |select, cx| select.set_items(folders, window, cx));
         let items = license_filter::license_item_choices(cx);
         self.license_item.update(cx, |select, cx| select.set_items(items, window, cx));
         for (field, items) in choices {
@@ -393,7 +471,16 @@ impl LibraryView {
         if self.reversed {
             self.rows.reverse();
         }
+        self.editing_conditions &= !library.conditions().is_empty();
+        self.looking_for_parts = library.looks_for_parts(&self.filter);
+        self.parts = if self.looking_for_parts {
+            self.rows.iter().map(|id| library.parts(*id, &self.filter)).collect()
+        } else {
+            Vec::new()
+        };
         self.selected = self.selected.filter(|id| library.item(*id).is_some());
+        self.part = self.part.take().filter(|part| library.has_node(&part.node));
+        self.chosen.retain(|node| library.has_node(node));
         let order = self.rows.clone();
         self.store.update(cx, |store, _| store.set_lookup_order(order));
         cx.notify();
@@ -432,18 +519,28 @@ impl LibraryView {
         .detach();
     }
 
-    pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+    pub(crate) fn show_tag(&mut self, tag: TagId, window: &mut Window, cx: &mut Context<Self>) {
+        let again = self.disk.is_none() && self.filter.tag == Some(tag);
+        self.disk = None;
+        self.filter.scope = Scope::All;
+        self.pick_filter(FilterField::Tag, (!again).then(|| tag.0.to_string()), window, cx);
+    }
+
+    pub(crate) fn set_scope(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
         if let (Some(_), Scope::Root(root)) = (&self.disk, &scope) {
             self.open_disk(*root, String::new(), cx);
             return;
         }
         self.disk = None;
         self.filter.scope = scope;
-        self.refresh(cx);
+        self.pick_filter(FilterField::Tag, None, window, cx);
     }
 
     pub(crate) fn select(&mut self, id: Option<ItemId>, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected != id {
+            if let Some(shown) = self.selected {
+                self.save_note(shown, cx);
+            }
             self.tag_input.update(cx, |input, cx| input.set_value("", window, cx));
             self.open_nodes.clear();
             self.license_choice = 0;
@@ -451,6 +548,8 @@ impl LibraryView {
             self.booth_input.update(cx, |input, cx| input.set_value("", window, cx));
         }
         self.selected = id;
+        self.part = None;
+        self.show_note(window, cx);
         cx.notify();
     }
 }

@@ -1,3 +1,4 @@
+DROP TABLE condition;
 DROP TABLE item_folder;
 DROP TABLE folder;
 DROP TABLE node_tag;

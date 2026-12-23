@@ -21,7 +21,7 @@ pub struct ItemLicense<'a> {
     pub member: &'a str,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LicenseCondition {
     pub item: Vn3Item,
     pub accepted: Vec<Vn3Answer>,

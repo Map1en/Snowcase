@@ -1,21 +1,23 @@
 mod booth;
 mod files;
 mod license;
+mod note;
 mod package_tree;
 mod tags;
 
 pub(crate) use booth::BoothStatus;
 pub(crate) use files::TreeNode;
 pub(crate) use license::{answer_label, item_label};
+#[cfg(test)]
+pub(crate) use note::NOTE_PAUSE;
 
 use std::path::Path;
 
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Snapshot, item_node};
-use snowcase_core::{BlobId, FacetKey, ItemId, LocationState};
+use snowcase_core::{BlobId, BlobLocation, FacetKey, ItemId, LocationState};
 
 use crate::i18n::tr;
 use crate::library_view::*;
@@ -46,16 +48,19 @@ impl LibraryView {
         .into_iter()
         .flatten()
         .collect();
-        let main_path = library.main_file(id).and_then(|main| present_path(library, id, main.blob_id));
+        let main = library.main_file(id).and_then(|main| self.place(id, main.blob_id, library, cx));
         let title = h_flex()
-            .justify_between()
             .items_start()
-            .gap_2()
+            .gap_3()
+            .child(
+                div().w(px(96.)).flex_shrink_0().child(cover(library, id, px(96.), theme)),
+            )
             .child(
                 v_flex()
+                    .flex_1()
                     .min_w_0()
                     .gap_1()
-                    .child(div().text_lg().font_semibold().line_height(px(24.)).child(item.title.clone()))
+                    .child(div().font_semibold().line_height(px(22.)).line_clamp(3).child(item.title.clone()))
                     .child(div().text_sm().text_color(theme.muted_foreground).child(subtitle.join(" · "))),
             )
             .child(
@@ -66,34 +71,23 @@ impl LibraryView {
                     .tooltip(tr!(cx, "action.close"))
                     .on_click(cx.listener(|this, _, window, cx| this.select(None, window, cx))),
             );
-        let actions = h_flex()
-            .gap_2()
-            .children(main_path.map(|path| {
-                Button::new("reveal-main")
-                    .outline()
-                    .small()
-                    .icon(IconName::FolderOpen)
-                    .label(tr!(cx, "action.reveal"))
-                    .on_click(move |_, _, cx| cx.reveal_path(Path::new(&path)))
-            }))
-            .children(library.booth_page(id).map(|(url, _)| {
-                let url = url.to_owned();
-                Button::new("open-booth")
-                    .outline()
-                    .small()
-                    .icon(IconName::ExternalLink)
-                    .label(tr!(cx, "booth.open"))
-                    .on_click(move |_, _, cx| cx.open_url(&url))
-            }));
+        let reveal = main.map(|Place { path, offline }| {
+            Button::new("reveal-main")
+                .outline()
+                .small()
+                .icon(IconName::FolderOpen)
+                .label(if offline { tr!(cx, "root.offline") } else { tr!(cx, "action.reveal") })
+                .tooltip(path.clone())
+                .disabled(offline)
+                .on_click(move |_, _, cx| cx.reveal_path(Path::new(&path)))
+        });
         let header = v_flex()
             .gap_3()
             .p_4()
             .border_b_1()
             .border_color(theme.border)
-            .child(cover(library, id, px(180.), theme))
             .child(title)
-            .child(actions)
-            .children(self.render_booth_link(id, library, cx));
+            .children(reveal);
         let body = v_flex()
             .id("detail-body")
             .flex_1()
@@ -101,10 +95,11 @@ impl LibraryView {
             .overflow_y_scroll()
             .gap_5()
             .p_4()
-            .child(self.render_attributes(id, library, cx))
-            .children(self.render_license(id, library, cx))
             .child(self.render_tags(id, library, cx))
             .child(self.render_folders(id, library, cx))
+            .child(self.render_note(cx))
+            .child(self.render_attributes(id, library, cx))
+            .children(self.render_license(id, library, cx))
             .child(self.render_files(id, library, cx));
         Some(
             v_flex()
@@ -121,11 +116,25 @@ impl LibraryView {
         )
     }
 
+    pub(crate) fn place(&self, id: ItemId, blob: BlobId, library: &Snapshot, cx: &App) -> Option<Place> {
+        let file = library.files(id).into_iter().find(|view| view.file.blob_id == blob)?;
+        self.place_of(&file.locations, library, cx)
+    }
+
+    pub(crate) fn place_of(&self, locations: &[&BlobLocation], library: &Snapshot, cx: &App) -> Option<Place> {
+        let store = self.store.read(cx);
+        locations
+            .iter()
+            .filter(|location| location.state == LocationState::Present)
+            .map(|location| (location.root_id.is_some_and(|root| store.is_offline(root)), location))
+            .min_by_key(|(offline, _)| *offline)
+            .map(|(offline, location)| Place { path: library.location_path(location), offline })
+    }
+
     pub(crate) fn render_attributes(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let facts = library.facts(id).cloned().unwrap_or_default();
         let mut rows = v_flex().gap_1();
-        let mut empty = true;
         for (key, label) in ATTRIBUTE_ROWS {
             let values: Vec<(usize, String)> = facts
                 .attributes
@@ -138,7 +147,6 @@ impl LibraryView {
             if values.is_empty() && shop.is_none() {
                 continue;
             }
-            empty = false;
             let mut cell = h_flex().flex_1().min_w_0().flex_wrap().gap_1().items_center();
             for (ix, value) in values {
                 let label = if key == FacetKey::Version { format!("v{value}") } else { value.clone() };
@@ -154,42 +162,16 @@ impl LibraryView {
             }
             rows = rows.child(attribute_row(tr!(cx, label), cell, theme));
         }
-        if let Some((_, title)) = library.booth_page(id) {
-            empty = false;
-            let cell = h_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(div().min_w_0().px_2().text_sm().truncate().child(title.to_owned()))
-                .child(
-                    Button::new("unlink-booth")
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::Close)
-                        .tooltip(tr!(cx, "booth.unlink"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.change(cx, move |library| library.unlink_booth(id));
-                        })),
-                );
-            rows = rows.child(attribute_row("BOOTH".into(), cell, theme));
-        }
         if let Some(summary) = self.license_summary(id, library, cx) {
-            empty = false;
             rows = rows.child(attribute_row(tr!(cx, "license.label"), summary, theme));
         }
-        section(tr!(cx, "item.attributes")).child(rows).when(empty, |this| {
-            this.child(div().text_sm().text_color(theme.muted_foreground).child(tr!(cx, "item.no_attributes")))
-        })
+        section(tr!(cx, "item.attributes")).child(rows.child(attribute_row("BOOTH".into(), self.render_booth(id, library, cx), theme)))
     }
 }
 
-pub(crate) fn present_path(library: &Snapshot, id: ItemId, blob: BlobId) -> Option<String> {
-    library.files(id).into_iter().find(|view| view.file.blob_id == blob).and_then(|view| {
-        view.locations
-            .iter()
-            .find(|location| location.state == LocationState::Present)
-            .map(|location| library.location_path(location))
-    })
+pub(crate) struct Place {
+    pub path: String,
+    pub offline: bool,
 }
 
 fn attribute_row(label: SharedString, cell: impl IntoElement, theme: &Theme) -> Div {

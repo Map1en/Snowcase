@@ -241,3 +241,22 @@ fn new_files_are_organized_before_the_remaining_packages_are_read(cx: &mut TestA
     assert_eq!(pending(&store, cx), 0);
     assert!(!progress(&store, cx).running);
 }
+
+#[gpui_kit::test]
+fn a_source_folder_removed_during_a_scan_stays_removed(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::scanned(2);
+    let store = cx.new(|cx| LibraryStore::new(Ok(library), cx));
+
+    store.update(cx, |store, cx| {
+        let root = store.snapshot().unwrap().roots()[0].0.id;
+        store.scan(None, cx);
+        store.change(cx, move |library| library.remove_root(root)).detach();
+    });
+    cx.run_until_parked();
+
+    store.read_with(cx, |store, _| {
+        assert!(!store.is_scanning());
+        let library = store.snapshot().unwrap();
+        assert_eq!((library.roots().len(), library.items().len()), (0, 0));
+    });
+}

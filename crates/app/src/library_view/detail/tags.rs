@@ -5,7 +5,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Snapshot, item_node};
-use snowcase_core::ItemId;
+use snowcase_core::{FacetNode, ItemId};
 
 use crate::i18n::tr;
 use crate::library_view::*;
@@ -15,13 +15,17 @@ pub(crate) const SUGGESTIONS: usize = 6;
 
 impl LibraryView {
     pub(crate) fn add_tag(&mut self, name: String, cx: &mut Context<Self>) {
-        let Some(id) = self.selected else {
+        let Some(node) = self.selected.map(|id| self.tag_target(id)) else {
             return;
         };
         if name.trim().is_empty() {
             return;
         }
-        self.change(cx, move |library| library.tag(&item_node(id), &name));
+        self.change(cx, move |library| library.tag(&node, &name));
+    }
+
+    fn tag_target(&self, id: ItemId) -> FacetNode {
+        self.part.as_ref().map_or_else(|| item_node(id), |part| part.node.clone())
     }
 
     pub(crate) fn use_tag(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -31,12 +35,14 @@ impl LibraryView {
 
     pub(crate) fn render_tags(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let own = library.item_tags(id);
+        let node = self.tag_target(id);
+        let own = library.tags_on(&node);
         let tags = h_flex().flex_wrap().gap_1().items_center().children(own.iter().map(|tag| {
-            let tag_id = tag.id;
+            let (tag_id, node) = (tag.id, node.clone());
             removable(format!("remove-tag-{}", tag_id.0), format!("#{}", tag.name), false, cx).on_click(
                 cx.listener(move |this, _, _, cx| {
-                    this.change(cx, move |library| library.untag(&item_node(id), tag_id));
+                    let node = node.clone();
+                    this.change(cx, move |library| library.untag(&node, tag_id));
                 }),
             )
         }));
@@ -50,7 +56,19 @@ impl LibraryView {
             .collect();
         let prompt = if draft.trim().is_empty() { tr!(cx, "tag.common") } else { tr!(cx, "tag.similar") };
         let similar = !draft.trim().is_empty() && !suggestions.is_empty();
-        section(tr!(cx, "item.my_tags"))
+        let title = match &self.part {
+            Some(part) => tr!(cx, "tag.on_part", name = part.name()),
+            None => tr!(cx, "item.my_tags"),
+        };
+        section(title)
+            .when(self.part.is_some(), |this| {
+                this.child(h_flex().child(Button::new("tag-item").outline().xsmall().label(tr!(cx, "tag.whole_item")).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.part = None;
+                        cx.notify();
+                    }),
+                )))
+            })
             .child(tags.child(div().w(px(150.)).child(Input::new(&self.tag_input).id("tag-input").small())))
             .when(!suggestions.is_empty(), |this| {
                 this.child(

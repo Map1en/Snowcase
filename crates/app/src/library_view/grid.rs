@@ -5,7 +5,7 @@ use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use snowcase_core::snapshot::{Hit, Snapshot, SortKey};
+use snowcase_core::snapshot::{Hit, Snapshot, SortKey, item_node};
 use snowcase_core::{FacetKey, ItemId};
 
 use crate::i18n::tr;
@@ -57,6 +57,15 @@ impl LibraryView {
                     .flex_1()
                     .child(tr!(cx, "status.count", shown = self.rows.len(), total = total)),
             )
+            .when(!self.rows.is_empty(), |this| {
+                this.child(
+                    Button::new("choose-all")
+                        .ghost()
+                        .small()
+                        .label(tr!(cx, "batch.all"))
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_all(cx))),
+                )
+            })
             .child(
                 ButtonGroup::new("sort")
                     .ghost()
@@ -117,6 +126,28 @@ impl LibraryView {
             )
     }
 
+    pub(crate) fn measure_width(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let view = cx.entity().downgrade();
+        canvas(
+            move |bounds, _, cx| {
+                let resized = view.update(cx, |this, _| std::mem::replace(&mut this.grid_width, bounds.size.width) != bounds.size.width);
+                if resized.unwrap_or_default() {
+                    let view = view.clone();
+                    cx.defer(move |cx| {
+                        view.update(cx, |_, cx| cx.notify()).ok();
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
+    pub(crate) fn license_note(&self, id: ItemId, library: &Snapshot, cx: &App) -> Option<SharedString> {
+        license_filter::marks_label(library.license_fit(id, &self.filter)?, cx)
+    }
+
     pub(crate) fn render_grid(&self, cx: &Context<Self>) -> AnyElement {
         let usable = f32::from(self.grid_width) - GRID_PADDING * 2. + GRID_GAP;
         let columns = ((usable / (CARD_WIDTH + GRID_GAP)).floor() as usize).max(1);
@@ -124,28 +155,12 @@ impl LibraryView {
             size(self.grid_width, px(CARD_HEIGHT + GRID_GAP));
             self.rows.len().div_ceil(columns)
         ]);
-        let view = cx.entity().downgrade();
         div()
             .relative()
             .flex_1()
             .min_h_0()
             .overflow_hidden()
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        view.update(cx, |this, cx| {
-                            if this.grid_width != bounds.size.width {
-                                this.grid_width = bounds.size.width;
-                                cx.notify();
-                            }
-                        })
-                        .ok();
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(self.measure_width(cx))
             .child(
                 v_virtual_list(cx.entity(), "asset-grid", sizes, move |this, range, _, cx| {
                     let store = this.store.read(cx);
@@ -178,16 +193,12 @@ impl LibraryView {
         };
         let id = item.id;
         let selected = self.selected == Some(id);
-        let marks = (!self.filter.license.is_empty())
-            .then(|| library.license_marks(id, &self.filter.license))
-            .flatten()
-            .and_then(|marks| license_filter::marks_label(marks, cx));
-        let hit = match (library.hit(id, &self.filter.search).map(|hit| hit_label(&hit, cx)), marks) {
-            (Some(hit), Some(marks)) => Some(format!("{hit} · {marks}").into()),
-            (hit, marks) => hit.or(marks),
-        };
+        let note = self.license_note(id, library, cx);
+        let group = SharedString::from(format!("card-{ix}"));
+        let choosing = !self.chosen.is_empty();
         v_flex()
             .id(("asset", ix))
+            .group(group.clone())
             .test_support()
             .w(px(CARD_WIDTH))
             .h(px(CARD_HEIGHT))
@@ -203,21 +214,14 @@ impl LibraryView {
                 div()
                     .relative()
                     .child(cover(library, id, px(150.), theme))
-                    .when(library.booth_page(id).is_none(), |this| {
-                        this.child(
-                            div()
-                                .id(("unlinked", ix))
-                                .test_support()
-                                .absolute()
-                                .top_1p5()
-                                .right_1p5()
-                                .size_2()
-                                .rounded_full()
-                                .border_1()
-                                .border_color(gpui_kit::white())
-                                .bg(theme.warning),
-                        )
-                    }),
+                    .child(
+                        div()
+                            .absolute()
+                            .top_1()
+                            .left_1()
+                            .when(!choosing, |this| this.opacity(0.).group_hover(group, |this| this.opacity(1.)))
+                            .child(self.render_choice(("choose", ix), item_node(id), cx)),
+                    ),
             )
             .child(
                 div()
@@ -235,7 +239,7 @@ impl LibraryView {
                     .truncate()
                     .child(card_meta(library, id)),
             )
-            .children(hit.map(|hit| {
+            .children(note.map(|note| {
                 div()
                     .id(("hit", ix))
                     .test_support()
@@ -245,7 +249,7 @@ impl LibraryView {
                     .bg(theme.accent)
                     .text_color(theme.accent_foreground)
                     .truncate()
-                    .child(hit)
+                    .child(note)
             }))
             .on_click(cx.listener(move |this, _, window, cx| this.select(Some(id), window, cx)))
             .into_any_element()
@@ -408,20 +412,8 @@ impl LibraryView {
         let name = h_flex()
             .gap_2()
             .items_center()
-            .child(
-                div()
-                    .size_6()
-                    .flex_shrink_0()
-                    .rounded_sm()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_xs()
-                    .font_bold()
-                    .text_color(gpui_kit::white().opacity(0.85))
-                    .bg(placeholder_color(&placeholder_seed(library, id)))
-                    .child(initials(&item.title).chars().next().map(String::from).unwrap_or_default()),
-            )
+            .child(self.render_choice(("choose", ix), item_node(id), cx))
+            .child(initial_tile(library, item, px(24.)))
             .child(div().truncate().child(item.title.clone()));
         let cells = [
             name.into_any_element(),
@@ -429,11 +421,7 @@ impl LibraryView {
             version.map_or_else(dash, |version| format!("v{version}").into()).into_any_element(),
             library.main_extension(id).map_or_else(dash, SharedString::from).into_any_element(),
             format_size(size).into_any_element(),
-            if library.booth_page(id).is_some() {
-                SharedString::from("✓").into_any_element()
-            } else {
-                div().text_color(theme.warning).child(tr!(cx, "scope.unlinked")).into_any_element()
-            },
+            library.booth_page(id).map_or_else(dash, |_| "✓".into()).into_any_element(),
         ];
         list_columns(
             h_flex()
@@ -466,6 +454,7 @@ impl LibraryView {
                 centered("no-results", tr!(cx, "empty.no_results"), muted)
             }
             Some(_) if self.list_view => self.render_list(cx),
+            Some(_) if self.looking_for_parts => self.render_hits(cx),
             Some(_) => self.render_grid(cx),
         };
         v_flex()
@@ -474,6 +463,7 @@ impl LibraryView {
             .h_full()
             .when(total > 0, |this| this.child(self.render_results_bar(total, cx)))
             .child(body)
+            .children(self.render_batch(cx))
     }
 }
 
@@ -507,6 +497,7 @@ pub(crate) fn hit_label(hit: &Hit, cx: &App) -> SharedString {
         Hit::Package { package, path, .. } => {
             tr!(cx, "hit.package", name = path.rsplit('/').next().unwrap_or(path), package = package)
         }
+        Hit::Note(text) => tr!(cx, "hit.note", text = text.split_whitespace().collect::<Vec<_>>().join(" ")),
         Hit::Tag { name, file: None } => tr!(cx, "hit.tag", name = name),
         Hit::Tag { name, file: Some(file) } => tr!(cx, "hit.tag_in", name = name, file = file),
     }

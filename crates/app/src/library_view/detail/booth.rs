@@ -58,35 +58,51 @@ impl LibraryView {
         )
     }
 
-    pub(crate) fn render_booth_link(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Option<Div> {
-        if library.booth_page(id).is_some() {
-            return None;
+    pub(crate) fn render_booth(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Div {
+        if let Some((url, title)) = library.booth_page(id) {
+            let url = url.to_owned();
+            return h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(div().min_w_0().px_2().text_sm().truncate().child(title.to_owned()))
+                .child(
+                    Button::new("open-booth")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::ExternalLink)
+                        .tooltip(tr!(cx, "booth.open"))
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                )
+                .child(
+                    Button::new("unlink-booth")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Close)
+                        .tooltip(tr!(cx, "booth.unlink"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.change(cx, move |library| library.unlink_booth(id));
+                        })),
+                );
         }
         let theme = cx.theme();
-        Some(
-            v_flex()
-                .gap_2()
-                .p_3()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.warning.opacity(0.4))
-                .bg(theme.warning.opacity(0.08))
-                .text_xs()
-                .child(div().text_color(theme.muted_foreground).child(tr!(cx, "booth.unlinked")))
-                .children(self.render_candidates(id, library, cx))
-                .child(Input::new(&self.booth_input).id("booth-input").small())
-                .children(self.booth_status.as_ref().map(|status| match status {
-                    BoothStatus::Fetching => div()
-                        .text_color(theme.muted_foreground)
-                        .child(tr!(cx, "booth.fetching"))
-                        .into_any_element(),
-                    BoothStatus::Failed(error) => div()
-                        .id("booth-error")
-                        .test_support()
-                        .text_color(theme.danger)
-                        .child(error.clone())
-                        .into_any_element(),
-                })),
-        )
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_1()
+            .text_xs()
+            .child(Input::new(&self.booth_input).id("booth-input").small())
+            .children(self.booth_status.as_ref().map(|status| match status {
+                BoothStatus::Fetching => {
+                    div().text_color(theme.muted_foreground).child(tr!(cx, "booth.fetching")).into_any_element()
+                }
+                BoothStatus::Failed(error) => div()
+                    .id("booth-error")
+                    .test_support()
+                    .text_color(theme.danger)
+                    .child(error.clone())
+                    .into_any_element(),
+            }))
+            .children(self.render_candidates(id, library, cx))
     }
 }

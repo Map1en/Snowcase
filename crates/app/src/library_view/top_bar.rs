@@ -9,6 +9,11 @@ use crate::i18n::tr;
 use crate::library_view::*;
 
 impl LibraryView {
+    fn toggle_unlinked(&mut self, cx: &mut Context<Self>) {
+        self.filter.unlinked = !self.filter.unlinked;
+        self.refresh(cx);
+    }
+
     pub(crate) fn render_top_bar(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let active = self.active_filters();
@@ -23,7 +28,7 @@ impl LibraryView {
                         .child(Select::new(state).id(id).placeholder(label).cleanable(true).small())
                 })
         };
-        let count = active.len() + self.filter.license.len();
+        let count = active.len() + self.filter.license.len() + usize::from(self.filter.unlinked);
         let filter_label = if count == 0 {
             tr!(cx, "filter.more")
         } else {
@@ -31,8 +36,6 @@ impl LibraryView {
         };
         let chips = active.into_iter().map(|(field, value)| {
             let (key, id) = match field {
-                FilterField::Category => ("filter.category", "active-filter-category"),
-                FilterField::Target => ("filter.target", "active-filter-target"),
                 FilterField::Shop => ("filter.shop", "active-filter-shop"),
                 FilterField::Tag => ("item.tags", "active-filter-tag"),
             };
@@ -57,7 +60,7 @@ impl LibraryView {
                 .primary()
                 .label(format!("{}: {shown}  ×", tr!(cx, key)))
                 .tooltip(tr!(cx, "action.remove"))
-                .on_click(cx.listener(move |this, _, window, cx| this.clear_filter(field, window, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.pick_filter(field, None, window, cx)))
         });
         let main = h_flex()
             .gap_2()
@@ -84,6 +87,15 @@ impl LibraryView {
                         .max_w(px(640.))
                         .child(Input::new(&self.search).id("search").cleanable(true)),
                 )
+                .when(!self.filter.search.trim().is_empty(), |this| {
+                    this.child(
+                        Button::new("save-condition")
+                            .ghost()
+                            .small()
+                            .label(tr!(cx, "condition.keep"))
+                            .on_click(cx.listener(|this, _, window, cx| this.draft_search(window, cx))),
+                    )
+                })
                 .child(
                     Button::new("more-filters")
                         .outline()
@@ -96,7 +108,24 @@ impl LibraryView {
                             cx.notify();
                         })),
                 )
-                .child(h_flex().flex_1().min_w_0().gap_1().overflow_hidden().children(chips).children(self.license_chips(cx)))
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .overflow_hidden()
+                        .children(chips)
+                        .children(self.filter.unlinked.then(|| {
+                            Button::new("active-filter-unlinked")
+                                .compact()
+                                .small()
+                                .primary()
+                                .label(format!("{}  ×", tr!(cx, "filter.unlinked")))
+                                .tooltip(tr!(cx, "action.remove"))
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_unlinked(cx)))
+                        }))
+                        .children(self.license_chips(cx)),
+                )
             })
             .when(self.disk.is_some(), |this| this.child(div().flex_1()))
             .child(
@@ -124,10 +153,16 @@ impl LibraryView {
                         .gap_2()
                         .px_4()
                         .pb_2()
-                        .children(select(FilterField::Category, "filter-category", tr!(cx, "filter.category")))
-                        .children(select(FilterField::Target, "filter-target", tr!(cx, "filter.target")))
                         .children(select(FilterField::Shop, "filter-shop", tr!(cx, "filter.shop")))
                         .children(select(FilterField::Tag, "filter-tag", tr!(cx, "item.tags")))
+                        .child(
+                            Button::new("filter-unlinked")
+                                .ghost()
+                                .small()
+                                .label(tr!(cx, "filter.unlinked"))
+                                .selected(self.filter.unlinked)
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_unlinked(cx))),
+                        )
                         .child(
                             Button::new("license-filter-toggle")
                                 .ghost()
@@ -142,5 +177,12 @@ impl LibraryView {
                 )
                 .when(self.license_filter_open, |this| this.child(self.render_license_filter(cx)))
             })
+            .children(
+                self.store
+                    .read(cx)
+                    .snapshot()
+                    .filter(|_| self.disk.is_none())
+                    .and_then(|library| self.render_conditions(library, cx)),
+            )
     }
 }

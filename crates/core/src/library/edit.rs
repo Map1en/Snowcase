@@ -3,12 +3,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use snowcase_booth::BoothItem;
-use snowcase_store::{BlobKind, FacetKey, FacetNode, FacetOrigin, FacetValue, FileImport, FolderId, ImageOrigin, ItemChanges, ItemId, LinkedBy, Media, RootId, Store, StoreError, StoreKind, TagId};
+use snowcase_store::{BlobKind, ConditionId, ConditionKind, FacetKey, FacetNode, FacetOrigin, FacetValue, FileImport, FolderId, ImageOrigin, ItemChanges, ItemId, LinkedBy, Media, RootId, Store, StoreError, StoreKind, TagId};
 
 use super::Library;
 use crate::ingest::files::FileInfo;
 use crate::ingest::names::tag_key;
-use crate::snapshot::media_path;
+use crate::snapshot::{Condition, Rule, media_path};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StorePage {
@@ -61,15 +61,30 @@ impl Library {
     }
 
     pub fn tag(&mut self, node: &FacetNode, name: &str) -> Result<Option<TagId>, StoreError> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Ok(None);
+        let tags = self.tag_all(std::slice::from_ref(node), &[name])?;
+        Ok(tags.first().copied())
+    }
+
+    pub fn tag_all(&mut self, nodes: &[FacetNode], names: &[impl AsRef<str>]) -> Result<Vec<TagId>, StoreError> {
+        let names: Vec<&str> = names.iter().map(|name| name.as_ref().trim()).filter(|name| !name.is_empty()).collect();
+        if nodes.is_empty() || names.is_empty() {
+            return Ok(Vec::new());
         }
-        let tag = self.store.tag_node(node, name, &tag_key(name))?;
+        let added = self.store.transaction(|store| {
+            let mut added = Vec::new();
+            for name in names {
+                let key = tag_key(name);
+                for node in nodes {
+                    added.push(store.tag_node(node, name, &key)?);
+                }
+            }
+            Ok(added)
+        })?;
         let tags = self.store.load_tags()?;
         Arc::make_mut(&mut self.snapshot).catalog.tags = tags;
-        self.refresh_items(&[node.item_id])?;
-        Ok(Some(tag))
+        let items: BTreeSet<ItemId> = nodes.iter().map(|node| node.item_id).collect();
+        self.refresh_items(&items.into_iter().collect::<Vec<_>>())?;
+        Ok(added)
     }
 
     pub fn untag(&mut self, node: &FacetNode, tag: TagId) -> Result<(), StoreError> {
@@ -98,13 +113,45 @@ impl Library {
     }
 
     pub fn put_in_folder(&mut self, id: ItemId, folder: FolderId) -> Result<(), StoreError> {
-        self.store.put_in_folder(id, folder)?;
-        self.refresh_items(&[id])
+        self.put_all_in_folder(&[id], folder)
+    }
+
+    pub fn put_all_in_folder(&mut self, ids: &[ItemId], folder: FolderId) -> Result<(), StoreError> {
+        self.store.transaction(|store| ids.iter().try_for_each(|id| store.put_in_folder(*id, folder)))?;
+        self.refresh_items(ids)
     }
 
     pub fn remove_from_folder(&mut self, id: ItemId, folder: FolderId) -> Result<(), StoreError> {
         self.store.remove_from_folder(id, folder)?;
         self.refresh_items(&[id])
+    }
+
+    pub fn save_condition(
+        &mut self,
+        id: Option<ConditionId>,
+        kind: ConditionKind,
+        name: &str,
+        rule: Rule,
+    ) -> Result<Option<ConditionId>, StoreError> {
+        let name = name.trim();
+        let rule = rule.cleaned();
+        if name.is_empty() || rule.is_empty() {
+            return Ok(None);
+        }
+        let id = self.store.save_condition(id, kind, name, &rule.to_text())?;
+        self.reload_conditions()?;
+        Ok(Some(id))
+    }
+
+    pub fn delete_condition(&mut self, id: ConditionId) -> Result<(), StoreError> {
+        self.store.delete_condition(id)?;
+        self.reload_conditions()
+    }
+
+    fn reload_conditions(&mut self) -> Result<(), StoreError> {
+        let stored = self.store.load_conditions()?;
+        Arc::make_mut(&mut self.snapshot).conditions = Arc::new(stored.into_iter().filter_map(Condition::restore).collect());
+        Ok(())
     }
 
     pub fn link_booth(
@@ -161,14 +208,7 @@ impl Library {
     fn save_picture(&self, picture: &Picture) -> Result<Media, StoreError> {
         let hash = blake3::hash(&picture.bytes).to_hex().to_string();
         let path = media_path(&self.snapshot.media_dir, &hash, &picture.mime);
-        if !path.exists() {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            let partial = path.with_extension("part");
-            std::fs::write(&partial, &picture.bytes)?;
-            std::fs::rename(&partial, &path)?;
-        }
+        write_once(&path, &picture.bytes)?;
         Ok(Media {
             hash,
             mime: picture.mime.clone(),
@@ -237,6 +277,18 @@ impl Library {
         self.store.replace_facets(node, key, origin, values)?;
         self.refresh_items(&[node.item_id])
     }
+}
+
+pub(super) fn write_once(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if path.exists() {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let partial = path.with_extension("part");
+    std::fs::write(&partial, bytes)?;
+    std::fs::rename(&partial, path)
 }
 
 fn import_file(store: &mut Store, file: FileInfo) -> Result<ItemId, StoreError> {

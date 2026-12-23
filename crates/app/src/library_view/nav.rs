@@ -14,6 +14,8 @@ use crate::utils::prefs;
 
 pub(crate) const NAV_WIDTH: f32 = 220.;
 
+pub(crate) const TAGS_LISTED: usize = 12;
+
 impl LibraryView {
     pub(crate) fn render_nav(&self, library: &Snapshot, cx: &Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
@@ -41,11 +43,19 @@ impl LibraryView {
                     cx,
                 ))
                 .child(self.nav_item(
-                    "scope-unlinked".into(),
-                    tr!(cx, "scope.unlinked"),
+                    "scope-recent".into(),
+                    tr!(cx, "scope.recent"),
                     0,
-                    library.count(&Scope::Unlinked),
-                    Scope::Unlinked,
+                    library.count(&Scope::Recent),
+                    Scope::Recent,
+                    cx,
+                ))
+                .child(self.nav_item(
+                    "scope-unsorted".into(),
+                    tr!(cx, "scope.unsorted"),
+                    0,
+                    library.count(&Scope::Unsorted),
+                    Scope::Unsorted,
                     cx,
                 )),
         );
@@ -67,7 +77,7 @@ impl LibraryView {
                 cx,
             ));
         }
-        column = column.child(folders);
+        column = column.child(folders).children(self.render_tag_nav(library, cx));
 
         let rescan = Button::new("rescan")
             .ghost()
@@ -114,7 +124,18 @@ impl LibraryView {
                                     .text_color(theme.muted_foreground)
                                     .truncate()
                                     .child(root.path.clone()),
-                            ),
+                            )
+                            .when(self.store.read(cx).is_offline(root_id), |this| {
+                                this.child(
+                                    div()
+                                        .id(("root-offline", root_id.0 as usize))
+                                        .test_support()
+                                        .px_2()
+                                        .text_xs()
+                                        .text_color(theme.warning)
+                                        .child(tr!(cx, "root.offline")),
+                                )
+                            }),
                     )
                     .child(
                         div().opacity(0.).group_hover(group, |this| this.opacity(1.)).child(
@@ -233,30 +254,36 @@ impl LibraryView {
         let active = match (&self.disk, &scope) {
             (Some((shown, dir)), Scope::Root(root)) => shown == root && dir.is_empty(),
             (Some(_), _) => false,
+            (None, Scope::All) => self.filter.scope == scope && self.filter.tag.is_none(),
             (None, _) => self.filter.scope == scope,
         };
-        h_flex()
-            .id(ElementId::Name(id))
-            .test_support()
-            .justify_between()
-            .pl(px(8. + 12. * depth as f32))
-            .pr_2()
-            .py_1()
-            .rounded_md()
-            .text_sm()
-            .cursor_pointer()
-            .when(active, |this| {
-                this.bg(theme.accent).text_color(theme.accent_foreground)
-            })
-            .when(!active, |this| this.hover(|this| this.bg(theme.list_hover)))
-            .child(div().truncate().child(label))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(count.to_string()),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)))
+        nav_row(id, label, depth, count, active, theme)
+            .on_click(cx.listener(move |this, _, window, cx| this.set_scope(scope.clone(), window, cx)))
+    }
+
+    fn render_tag_nav(&self, library: &Snapshot, cx: &Context<Self>) -> Option<Div> {
+        let mut tags = library.tag_counts();
+        if tags.is_empty() {
+            return None;
+        }
+        tags.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        let more = tags.len().saturating_sub(TAGS_LISTED);
+        let listed = if self.all_tags { tags.len() } else { TAGS_LISTED };
+        let rows = tags.into_iter().take(listed).map(|(tag, count)| {
+            let id = tag.id;
+            let active = self.disk.is_none() && self.filter.tag == Some(id);
+            nav_row(format!("nav-tag-{}", id.0).into(), format!("#{}", tag.name).into(), 0, count, active, cx.theme())
+                .on_click(cx.listener(move |this, _, window, cx| this.show_tag(id, window, cx)))
+        });
+        Some(filter_group(tr!(cx, "item.my_tags"), []).children(rows).when(more > 0, |this| {
+            let label = if self.all_tags { tr!(cx, "nav.less") } else { tr!(cx, "tree.more", count = more) };
+            this.child(h_flex().child(Button::new("nav-all-tags").ghost().xsmall().label(label).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.all_tags = !this.all_tags;
+                    cx.notify();
+                },
+            ))))
+        }))
     }
 
     pub(crate) fn pick_root(&mut self, cx: &mut Context<Self>) {
@@ -312,4 +339,28 @@ pub(crate) fn filter_group(label: SharedString, actions: impl IntoIterator<Item 
             .child(div().flex_1().text_xs().font_semibold().opacity(0.6).child(label))
             .children(actions),
     )
+}
+
+fn nav_row(id: SharedString, label: SharedString, depth: usize, count: usize, active: bool, theme: &Theme) -> impl StatefulInteractiveElement + IntoElement + use<> {
+    h_flex()
+        .id(ElementId::Name(id))
+        .test_support()
+        .justify_between()
+        .pl(px(8. + 12. * depth as f32))
+        .pr_2()
+        .py_1()
+        .rounded_md()
+        .text_sm()
+        .cursor_pointer()
+        .when(active, |this| {
+            this.bg(theme.accent).text_color(theme.accent_foreground)
+        })
+        .when(!active, |this| this.hover(|this| this.bg(theme.list_hover)))
+        .child(div().truncate().child(label))
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(count.to_string()),
+        )
 }

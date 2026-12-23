@@ -23,6 +23,15 @@ diesel::table! {
 }
 
 diesel::table! {
+    condition (id) {
+        id -> BigInt,
+        kind -> Text,
+        name -> Text,
+        rule -> Text,
+    }
+}
+
+diesel::table! {
     facet (id) {
         id -> BigInt,
         item_id -> BigInt,
@@ -148,6 +157,7 @@ diesel::joinable!(node_tag -> tag (tag_id));
 diesel::allow_tables_to_appear_in_same_query!(
     blob,
     blob_location,
+    condition,
     facet,
     folder,
     item,

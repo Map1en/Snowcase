@@ -52,8 +52,12 @@ pub fn list_7z(mut reader: impl Read + Seek) -> Result<Vec<ArchiveEntry>, Archiv
         .collect())
 }
 
-pub fn list_zipped_unitypackage(reader: impl Read + Seek, member: &str) -> std::io::Result<Vec<PackageAsset>> {
-    with_member(reader, member, |entry| list_unitypackage(entry))
+pub fn list_zipped_unitypackage(
+    reader: impl Read + Seek,
+    member: &str,
+    keep_preview: impl FnMut(&[u8]) -> Option<String>,
+) -> std::io::Result<Vec<PackageAsset>> {
+    with_member(reader, member, |entry| list_unitypackage(entry, keep_preview))
 }
 
 pub fn read_zip_member(reader: impl Read + Seek, member: &str, limit: u64) -> std::io::Result<Vec<u8>> {

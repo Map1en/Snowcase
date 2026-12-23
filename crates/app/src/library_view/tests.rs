@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, AppContext, Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext, Entity, EntityInputHandler, TestAppContext};
 use snowcase_core::FacetKey;
 use snowcase_core::library::Library;
 use snowcase_core::snapshot::{Filter, Scope, SortKey, item_node};
@@ -83,26 +83,101 @@ fn dropping_a_folder_imports_it_once_and_counts_failures(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn the_type_and_fits_selects_narrow_the_grid_and_clear_again(cx: &mut TestAppContext) {
-    let Fixture { library, dir: _dir } = fixtures::library(3, 20);
-    let all = library.count(&Scope::All);
-    let (category, in_category) = library.values(FacetKey::Category)[0].clone();
-    let (_, fitting) = library.values(FacetKey::Target)[0].clone();
+fn a_filter_select_narrows_the_grid_and_clears_again(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, assets) = fixtures::scanned(2);
+    std::fs::write(assets.path().join("Lamp.unitypackage"), fixtures::unitypackage(&["Assets/Corner/Cafe/Lamp.prefab"])).unwrap();
     let (window, view) = open_library(library, cx);
+    assert_eq!(count(window, "asset", cx), 3);
 
     click(window, "more-filters", cx);
-    choose(window, "filter-category", 0, cx);
-    assert_eq!(count(window, "asset", cx), in_category);
-    read(&view, cx, |view, _| assert_eq!(view.filter.category.as_deref(), Some(category.as_str())));
+    assert!(!exists(window, "filter-category", cx));
+    choose(window, "filter-shop", 0, cx);
+    assert_eq!(count(window, "asset", cx), 2);
+    read(&view, cx, |view, _| assert_eq!(view.filter.shop.as_deref(), Some("Shop")));
 
-    clear(window, "filter-category", cx);
-    assert_eq!(count(window, "asset", cx), all);
-    choose(window, "filter-category", 0, cx);
-    click(window, "active-filter-category", cx);
-    assert_eq!(count(window, "asset", cx), all, "the chip next to the filter button clears it too");
-    assert!(!exists(window, "active-filter-category", cx));
-    choose(window, "filter-target", 0, cx);
-    assert_eq!(count(window, "asset", cx), fitting);
+    clear(window, "filter-shop", cx);
+    assert_eq!(count(window, "asset", cx), 3);
+    choose(window, "filter-shop", 0, cx);
+    click(window, "active-filter-shop", cx);
+    assert_eq!(count(window, "asset", cx), 3, "the chip next to the filter button clears it too");
+    assert!(!exists(window, "active-filter-shop", cx));
+}
+
+#[gpui_kit::test]
+fn a_search_is_kept_as_a_condition_with_other_spellings_then_edited_and_removed(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, assets) = fixtures::scanned(1);
+    let write = |name: &str, paths: &[&str]| std::fs::write(assets.path().join(name), fixtures::unitypackage(paths)).unwrap();
+    write("Dress.unitypackage", &["Assets/Shop/Dress/Mafuyu/Dress.prefab", "Assets/Shop/Dress/Tights.png"]);
+    write("Uniform.unitypackage", &["Assets/Shop/Uniform/Kikyo/Uniform.prefab", "Assets/Shop/Uniform/Socks.png"]);
+    let (window, view) = open_library(library, cx);
+    assert_eq!(count(window, "asset", cx), 3);
+    assert!(!exists(window, "conditions", cx));
+
+    type_into(window, "search", "tights", cx);
+    click(window, "save-condition", cx);
+    type_into(window, "condition-words", "，socks", cx);
+    click(window, "condition-save", cx);
+    assert!(!exists(window, "condition-draft", cx));
+    assert_eq!(count(window, "asset", cx), 2, "the new condition replaces the search and finds both spellings");
+    assert!(exists(window, "part-0-0", cx) && exists(window, "part-1-0", cx));
+    view.read_with(cx, |view, cx| assert_eq!(view.search.read(cx).value(), ""));
+
+    type_into(window, "search", "Mafuyu", cx);
+    click(window, "save-condition", cx);
+    click(window, "condition-kind-wearer", cx);
+    click(window, "condition-save", cx);
+    assert_eq!(count(window, "asset", cx), 1);
+    click(window, ("condition", 1usize), cx);
+    assert_eq!(count(window, "asset", cx), 1);
+    assert!(!exists(window, "part-0-0", cx), "who it is for narrows the items without listing parts");
+    click(window, "conditions-clear", cx);
+    assert_eq!(count(window, "asset", cx), 3);
+
+    click(window, "conditions-edit", cx);
+    click(window, ("condition", 2usize), cx);
+    click(window, "condition-delete", cx);
+    assert!(!exists(window, ("condition", 2usize), cx));
+    click(window, "conditions-edit", cx);
+    click(window, ("condition", 1usize), cx);
+    assert_eq!(count(window, "asset", cx), 2);
+
+    click(window, "conditions-edit", cx);
+    click(window, ("condition", 1usize), cx);
+    click(window, "condition-delete", cx);
+    assert!(!exists(window, "conditions", cx));
+    assert_eq!(count(window, "asset", cx), 3, "deleting an active condition stops it from narrowing");
+    type_into(window, "search", "dress", cx);
+    click(window, "save-condition", cx);
+    click(window, "condition-save", cx);
+    view.read_with(cx, |view, _| assert!(!view.editing_conditions, "a new condition can be switched right away"));
+}
+
+#[gpui_kit::test]
+fn saving_a_condition_keeps_what_was_typed_meanwhile_and_needs_a_name_and_a_spelling(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::scanned(2);
+    let (window, view) = open_library(library, cx);
+
+    type_into(window, "search", "outfit", cx);
+    click(window, "save-condition", cx);
+    type_into(window, "search", "00", cx);
+    click(window, "condition-save", cx);
+    view.read_with(cx, |view, cx| {
+        assert_eq!((view.search.read(cx).value().as_ref(), view.filter.search.as_str()), ("outfit00", "outfit00"));
+        assert_eq!(view.filter.conditions.len(), 1);
+    });
+
+    click(window, "save-condition", cx);
+    for field in ["condition-name", "condition-words"] {
+        click(window, field, cx);
+        press(window, "ctrl-a", cx);
+        press(window, "backspace", cx);
+        press(window, "enter", cx);
+        click(window, "condition-save", cx);
+        assert!(exists(window, "condition-draft", cx));
+        type_into(window, field, "outfit", cx);
+    }
+    click(window, "condition-cancel", cx);
+    read(&view, cx, |_, library| assert_eq!(library.conditions().len(), 1));
 }
 
 #[gpui_kit::test]
@@ -331,8 +406,126 @@ fn searching_a_part_finds_the_item_whose_package_holds_it(cx: &mut TestAppContex
     type_into(window, "search", "Tights", cx);
 
     assert_eq!(count(window, "asset", cx), 1);
-    assert!(exists(window, ("hit", 0usize), cx));
+    assert!(exists(window, "part-0-0", cx));
+    assert!(!exists(window, "part-0-1", cx));
+    assert!(!exists(window, ("hit", 0usize), cx));
     read(&view, cx, |view, library| assert_eq!(library.item(view.rows[0]).unwrap().title, "Sample_Bikini"));
+}
+
+#[gpui_kit::test]
+fn a_product_with_many_matching_parts_opens_up_and_a_picked_part_is_found_in_its_package(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, assets) = fixtures::scanned(0);
+    let mut paths: Vec<String> = (1..=30).map(|n| format!("Assets/Shop/Rings/Ring_{n}.prefab")).collect();
+    paths.push("Assets/Shop/Rings/Textures/Ring_Gold.png".into());
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    std::fs::write(assets.path().join("Rings.unitypackage"), fixtures::unitypackage_with_previews(&paths)).unwrap();
+    let (window, view) = open_library(library, cx);
+    assert_eq!(count(window, "asset", cx), 1);
+
+    type_into(window, "search", "ring_", cx);
+    assert!(exists(window, "part-0-0", cx));
+    assert!(!exists(window, "part-0-30", cx));
+    click(window, ("more-parts", 0usize), cx);
+    assert!(exists(window, "part-0-30", cx));
+    assert!(!exists(window, ("more-parts", 0usize), cx));
+    read(&view, cx, |view, library| {
+        assert!(view.parts[0].iter().all(|part| library.preview_path(part.preview.as_deref().unwrap()).exists()));
+    });
+
+    click(window, "part-0-30", cx);
+    assert!(exists(window, "detail", cx));
+    view.read_with(cx, |view, _| assert_eq!(view.part.as_ref().unwrap().path, "Assets/Shop/Rings/Textures/Ring_Gold.png"));
+    assert_eq!(count(window, "tree-file", cx), 31, "the folder of the picked texture is open");
+
+    type_into(window, "search", "x", cx);
+    assert!(exists(window, "no-results", cx));
+}
+
+#[gpui_kit::test]
+fn a_part_far_down_a_large_folder_is_still_shown_in_the_tree(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, assets) = fixtures::scanned(0);
+    let paths: Vec<String> = (1..=250).map(|n| format!("Assets/Shop/Rings/Ring_{n:03}.prefab")).collect();
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    std::fs::write(assets.path().join("Rings.unitypackage"), fixtures::unitypackage(&paths)).unwrap();
+    let (window, _) = open_library(library, cx);
+
+    type_into(window, "search", "ring_24", cx);
+    click(window, "part-0-0", cx);
+
+    assert_eq!(count(window, "tree-file", cx), 201, "the first 200 and the picked one");
+}
+
+fn ring_library(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<LibraryView>, (tempfile::TempDir, tempfile::TempDir)) {
+    let (Fixture { library, dir }, assets) = fixtures::scanned(2);
+    let rings = fixtures::unitypackage(&["Assets/Shop/Rings/Ring_01.prefab", "Assets/Shop/Rings/Ring_07.prefab"]);
+    std::fs::write(assets.path().join("Rings.unitypackage"), rings).unwrap();
+    let (window, view) = open_library(library, cx);
+    (window, view, (dir, assets))
+}
+
+#[gpui_kit::test]
+fn a_tag_added_with_a_part_open_sits_on_that_part_and_finds_it_again(cx: &mut TestAppContext) {
+    let (window, view, _keep) = ring_library(cx);
+
+    type_into(window, "search", "ring_", cx);
+    click(window, "part-0-1", cx);
+    type_into(window, "tag-input", "wedding", cx);
+    press(window, "enter", cx);
+    let tags = |view: &Entity<LibraryView>, cx: &mut TestAppContext| {
+        read(view, cx, |view, library| {
+            let part = view.parts[0].iter().map(|part| part.tags.len()).collect::<Vec<_>>();
+            (part, library.item_tags(view.rows[0]).len())
+        })
+    };
+    assert_eq!(tags(&view, cx), (vec![0, 1], 0));
+
+    click(window, "tag-item", cx);
+    view.read_with(cx, |view, _| assert!(view.part.is_none()));
+    click(window, "part-0-1", cx);
+    click(window, "view-list", cx);
+    click(window, ("asset", 0usize), cx);
+    view.read_with(cx, |view, _| assert!(view.part.is_none(), "a row stands for the whole item"));
+    click(window, "view-grid", cx);
+    type_into(window, "tag-input", "favorite", cx);
+    press(window, "enter", cx);
+    assert_eq!(tags(&view, cx), (vec![0, 1], 1));
+
+    click(window, "search", cx);
+    press(window, "ctrl-a", cx);
+    press(window, "backspace", cx);
+    type_into(window, "search", "wedding", cx);
+    assert!(exists(window, "part-0-0", cx));
+    assert!(!exists(window, "part-0-1", cx));
+    view.read_with(cx, |view, _| assert_eq!(view.parts[0][0].name(), "Ring_07.prefab"));
+}
+
+#[gpui_kit::test]
+fn chosen_parts_and_items_are_tagged_and_filed_together(cx: &mut TestAppContext) {
+    let (window, view, _keep) = ring_library(cx);
+    assert!(!exists(window, "batch", cx));
+
+    click(window, ("choose", 0usize), cx);
+    view.read_with(cx, |view, _| assert_eq!((view.chosen.len(), view.selected), (1, None), "choosing does not open the detail"));
+    click(window, "batch-clear", cx);
+    assert!(!exists(window, "batch", cx));
+
+    type_into(window, "search", "ring_", cx);
+    click(window, "choose-all", cx);
+    view.read_with(cx, |view, _| assert_eq!(view.chosen.len(), 2));
+    click(window, "choose-part-0-0", cx);
+    view.read_with(cx, |view, _| assert_eq!(view.chosen.len(), 1));
+    type_into(window, "batch-tags", "wedding，gold", cx);
+    click(window, "batch-tag", cx);
+    assert!(!exists(window, "batch", cx));
+    read(&view, cx, |view, _| {
+        assert!(view.parts[0][0].tags.is_empty());
+        assert_eq!(view.parts[0][1].tags, ["wedding", "gold"]);
+    });
+
+    click(window, "choose-part-0-1", cx);
+    choose(window, "batch-folder", 0, cx);
+    assert!(!exists(window, "batch", cx));
+    read(&view, cx, |view, library| assert_eq!(library.folders_of(view.rows[0]).len(), 1));
 }
 
 fn bikini_library(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<LibraryView>, (tempfile::TempDir, tempfile::TempDir)) {
@@ -459,7 +652,7 @@ fn the_list_view_shows_the_same_items_and_the_order_can_be_reversed(cx: &mut Tes
 }
 
 #[gpui_kit::test]
-fn unlinked_items_are_marked_and_have_their_own_view(cx: &mut TestAppContext) {
+fn items_without_a_booth_link_are_a_filter_and_link_from_one_line_in_the_detail(cx: &mut TestAppContext) {
     let Fixture { mut library, dir: _dir } = fixtures::library(3, 5);
     let id = library.items()[0].id;
     let booth = snowcase_core::library::StorePage {
@@ -470,16 +663,143 @@ fn unlinked_items_are_marked_and_have_their_own_view(cx: &mut TestAppContext) {
     };
     library.link_booth(id, &booth, None, None).unwrap();
     let (window, view) = open_library(library, cx);
-    let linked = read(&view, cx, |view, _| view.rows.iter().position(|row| *row == id).unwrap());
-    assert!(!exists(window, ("unlinked", linked), cx));
-    assert_eq!((0usize..5).filter(|ix| exists(window, ("unlinked", *ix), cx)).count(), 4);
+    assert!(!exists(window, "scope-unlinked", cx));
 
-    click(window, "scope-unlinked", cx);
+    click(window, "more-filters", cx);
+    click(window, "filter-unlinked", cx);
 
     assert_eq!(count(window, "asset", cx), 4);
     read(&view, cx, |view, _| assert!(!view.rows.contains(&id)));
     click(window, ("asset", 0usize), cx);
-    assert!(exists(window, "booth-input", cx), "an unlinked item offers the link right in the header");
+    assert!(exists(window, "booth-input", cx));
+    click(window, "active-filter-unlinked", cx);
+    assert_eq!(count(window, "asset", cx), 5);
+}
+
+#[gpui_kit::test]
+fn the_sidebar_lists_unsorted_items_and_my_tags_and_a_tag_shows_the_tagged_files(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, assets) = fixtures::scanned(2);
+    std::fs::write(assets.path().join("Dress.unitypackage"), fixtures::unitypackage(&["Assets/Shop/Dress/Dress.prefab", "Assets/Shop/Dress/Tights.png"])).unwrap();
+    let (window, view) = open_library(library, cx);
+    click(window, "scope-recent", cx);
+    assert_eq!(count(window, "asset", cx), 3);
+    click(window, "scope-unsorted", cx);
+    assert_eq!(count(window, "asset", cx), 3);
+    assert!(!exists(window, "nav-tag-1", cx));
+
+    type_into(window, "search", "tights", cx);
+    click(window, "part-0-0", cx);
+    type_into(window, "tag-input", "Legs", cx);
+    press(window, "enter", cx);
+    assert_eq!(count(window, "asset", cx), 0, "a tag on one file already counts as sorted");
+    click(window, "search", cx);
+    press(window, "ctrl-a", cx);
+    press(window, "backspace", cx);
+    assert_eq!(count(window, "asset", cx), 2);
+
+    click(window, "nav-tag-1", cx);
+    assert_eq!(count(window, "asset", cx), 1);
+    assert!(exists(window, "part-0-0", cx) && !exists(window, "part-0-1", cx));
+    assert!(exists(window, "active-filter-tag", cx), "the filter bar shows the same tag");
+    click(window, "nav-tag-1", cx);
+    assert_eq!(count(window, "asset", cx), 3, "a second click shows everything again");
+    click(window, "nav-tag-1", cx);
+    click(window, "scope-all", cx);
+    assert_eq!(count(window, "asset", cx), 3);
+    read(&view, cx, |view, _| assert_eq!(view.filter, Filter::default()));
+}
+
+#[gpui_kit::test]
+fn a_note_saves_itself_and_stays_with_its_item(cx: &mut TestAppContext) {
+    let Fixture { library, dir: _dir } = fixtures::library(3, 5);
+    let (window, view) = open_library(library, cx);
+    let (first, second) = read(&view, cx, |view, _| (view.rows[0], view.rows[1]));
+    let note = |view: &Entity<LibraryView>, cx: &mut TestAppContext, id| read(view, cx, |_, library| library.item(id).unwrap().note.clone());
+    let shown = |view: &Entity<LibraryView>, cx: &mut TestAppContext| view.read_with(cx, |view, cx| view.note_input.read(cx).value().to_string());
+
+    click(window, ("asset", 0usize), cx);
+    type_into(window, "note", "for Kikyo ", cx);
+    assert_eq!(note(&view, cx, first), "");
+    advance(window, super::detail::NOTE_PAUSE, cx);
+    assert_eq!(note(&view, cx, first), "for Kikyo ");
+    cx.update_window(window, |_, window, cx| gpui_kit::test::TestWindowExt::input(window, "in winter", cx)).unwrap();
+    cx.update_window(window, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let (first, second) = (view.rows[0], view.rows[1]);
+            view.select(Some(second), window, cx);
+            view.select(Some(first), window, cx);
+            assert_eq!(view.note_input.read(cx).value(), "for Kikyo in winter", "the text waits for its write, it is not lost");
+        });
+    })
+    .unwrap();
+    click(window, ("asset", 1usize), cx);
+    assert_eq!((note(&view, cx, first).as_str(), note(&view, cx, second).as_str()), ("for Kikyo in winter", ""));
+    assert_eq!(shown(&view, cx), "");
+    click(window, ("asset", 0usize), cx);
+    assert_eq!(shown(&view, cx), "for Kikyo in winter");
+
+    type_into(window, "search", "kikyo in", cx);
+    assert_eq!(count(window, "asset", cx), 1);
+    assert!(exists(window, ("hit", 0usize), cx));
+}
+
+#[gpui_kit::test]
+fn a_write_in_the_background_does_not_interrupt_an_input_method_in_the_note(cx: &mut TestAppContext) {
+    let Fixture { library, dir: _dir } = fixtures::library(3, 5);
+    let (window, view) = open_library(library, cx);
+    click(window, ("asset", 0usize), cx);
+    type_into(window, "note", "abc", cx);
+    advance(window, super::detail::NOTE_PAUSE, cx);
+
+    cx.update_window(window, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.note_input.update(cx, |input, cx| input.replace_and_mark_text_in_range(None, "zhen", None, window, cx));
+            let other = view.rows[1];
+            view.change(cx, move |library| library.tag(&item_node(other), "winter"));
+        });
+    })
+    .unwrap();
+    assert!(exists(window, "nav-tag-1", cx));
+    view.read_with(cx, |view, cx| assert_eq!(view.note_input.read(cx).value(), "abczhen"));
+}
+
+#[gpui_kit::test]
+fn closing_the_window_waits_for_the_last_note(cx: &mut TestAppContext) {
+    let Fixture { library, dir } = fixtures::library(3, 5);
+    let (window, view) = open_library(library, cx);
+    let id = read(&view, cx, |view, _| view.rows[0]);
+    click(window, ("asset", 0usize), cx);
+    type_into(window, "note", "last words", cx);
+
+    assert!(!gpui_kit::VisualTestContext::from_window(window, cx).simulate_close(), "the note is written first");
+    cx.run_until_parked();
+
+    assert!(cx.windows().is_empty());
+    assert_eq!(Library::open(dir.path()).unwrap().snapshot().item(id).unwrap().note, "last words");
+}
+
+#[gpui_kit::test]
+fn a_source_folder_that_cannot_be_read_is_offline_and_its_files_are_not_missing(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, assets) = fixtures::scanned(2);
+    let away = assets.path().with_extension("away");
+    std::fs::rename(assets.path(), &away).unwrap();
+    let (window, view) = open_library(library, cx);
+
+    assert!(exists(window, ("root-offline", 1usize), cx));
+    click(window, ("asset", 0usize), cx);
+    let states = |view: &Entity<LibraryView>, cx: &mut TestAppContext| {
+        read(view, cx, |view, library| library.files(view.rows[0])[0].locations.iter().map(|location| location.state).collect::<Vec<_>>())
+    };
+    assert_eq!(states(&view, cx), [snowcase_core::LocationState::Present]);
+    view.read_with(cx, |view, cx| {
+        let progress = view.store.read(cx).progress();
+        assert_eq!((progress.done, progress.failures.len()), (0, 0), "nothing is read from an offline folder");
+    });
+
+    std::fs::rename(&away, assets.path()).unwrap();
+    click(window, "rescan", cx);
+    assert!(!exists(window, ("root-offline", 1usize), cx));
+    read(&view, cx, |view, library| assert!(library.files(view.rows[0])[0].blob.fingerprint.is_some()));
 }
 
 #[gpui_kit::test]
@@ -558,8 +878,13 @@ fn a_license_filter_drops_only_items_whose_license_clearly_says_no(cx: &mut Test
     assert_eq!(count(window, "asset", cx), 1);
     assert!(exists(window, ("hit", 0usize), cx));
 
-    click(window, ("active-filter-license", 0usize), cx);
+    click(window, "save-license-condition", cx);
+    type_into(window, "condition-name", "Personal", cx);
+    press(window, "enter", cx);
     assert!(!exists(window, ("active-filter-license", 0usize), cx));
+    assert_eq!(count(window, "asset", cx), 1);
+    assert!(exists(window, ("hit", 0usize), cx), "the saved condition marks the item too");
+    click(window, ("condition", 1usize), cx);
     assert_eq!(count(window, "asset", cx), 1);
     assert!(!exists(window, ("hit", 0usize), cx));
 }

@@ -14,7 +14,10 @@ pub(crate) struct Index {
     pub(crate) prints: HashMap<String, Vec<(ItemId, BlobId)>>,
     pub(crate) roots: HashMap<String, Vec<ItemId>>,
     pub(crate) booth: HashMap<ItemId, usize>,
+    pub(crate) recent_since: i64,
 }
+
+const RECENT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 fn find<'a, T, K: Ord>(rows: &'a [T], key: &K, of: impl Fn(&T) -> K) -> Option<&'a T> {
     rows.binary_search_by(|row| of(row).cmp(key)).ok().map(|ix| &rows[ix])
@@ -23,7 +26,8 @@ fn find<'a, T, K: Ord>(rows: &'a [T], key: &K, of: impl Fn(&T) -> K) -> Option<&
 impl Snapshot {
     pub(crate) fn reindex(&mut self) {
         let catalog = &self.catalog;
-        let mut index = Index::default();
+        let newest = catalog.items.iter().map(|item| item.created_at).max().unwrap_or_default();
+        let mut index = Index { recent_since: newest - RECENT_MS, ..Index::default() };
         for (ix, location) in catalog.locations.iter().enumerate() {
             index.locations.entry(location.blob_id).or_default().push(ix);
         }

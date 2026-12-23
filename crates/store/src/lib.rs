@@ -201,6 +201,23 @@ impl Store {
             .load(&mut self.conn)?)
     }
 
+    pub fn load_conditions(&mut self) -> Result<Vec<StoredCondition>> {
+        Ok(condition::table.order(condition::id).select(StoredCondition::as_select()).load(&mut self.conn)?)
+    }
+
+    pub fn save_condition(&mut self, id: Option<ConditionId>, kind: ConditionKind, name: &str, rule: &str) -> Result<ConditionId> {
+        let values = (condition::kind.eq(kind), condition::name.eq(name), condition::rule.eq(rule));
+        Ok(match id {
+            Some(id) => diesel::update(condition::table.find(id)).set(values).returning(condition::id).get_result(&mut self.conn)?,
+            None => diesel::insert_into(condition::table).values(values).returning(condition::id).get_result(&mut self.conn)?,
+        })
+    }
+
+    pub fn delete_condition(&mut self, id: ConditionId) -> Result<()> {
+        diesel::delete(condition::table.find(id)).execute(&mut self.conn)?;
+        Ok(())
+    }
+
     pub fn load_items(&mut self, ids: &[ItemId]) -> Result<Catalog> {
         let mut rows = Catalog::default();
         let conn = &mut self.conn;
@@ -624,6 +641,28 @@ impl Store {
         Ok(())
     }
 
+    pub fn move_tags_out_of_archive(&mut self, item: ItemId, archive: BlobId, member: &str, copy: BlobId) -> Result<()> {
+        const STEPS: [&str; 2] = [
+            "UPDATE OR IGNORE node_tag SET blob_id = ?3,
+                 inner_path = CASE WHEN inner_path = ?4 THEN NULL ELSE substr(inner_path, length(?4) + 3) END
+             WHERE item_id = ?1 AND blob_id = ?2
+                 AND (inner_path = ?4 OR substr(inner_path, 1, length(?4) + 2) = ?4 || '!/')",
+            "DELETE FROM node_tag WHERE item_id = ?1 AND blob_id = ?2 AND ?3 <> ?2
+                 AND (inner_path = ?4 OR substr(inner_path, 1, length(?4) + 2) = ?4 || '!/')",
+        ];
+        self.conn.transaction(|conn| {
+            for step in STEPS {
+                diesel::sql_query(step)
+                    .bind::<BigInt, _>(item.0)
+                    .bind::<BigInt, _>(archive.0)
+                    .bind::<BigInt, _>(copy.0)
+                    .bind::<Text, _>(member)
+                    .execute(conn)?;
+            }
+            Ok(())
+        })
+    }
+
     pub fn remove_item_file(&mut self, item_id: ItemId, blob_id: BlobId) -> Result<()> {
         self.conn.transaction(|conn| {
             diesel::delete(item_file::table.find((item_id, blob_id))).execute(conn)?;
@@ -723,7 +762,7 @@ impl Store {
     }
 
     pub fn merge_items(&mut self, into: ItemId, from: ItemId) -> Result<()> {
-        const STEPS: [&str; 7] = [
+        const STEPS: [&str; 8] = [
             "INSERT OR IGNORE INTO item_file
                  (item_id, blob_id, file_name, display_name, added_at, extracted_from_blob_id, extracted_from_path)
              SELECT ?1, blob_id, file_name, display_name, added_at, extracted_from_blob_id, extracted_from_path
@@ -736,6 +775,8 @@ impl Store {
             "INSERT OR IGNORE INTO item_folder (item_id, folder_id) SELECT ?1, folder_id FROM item_folder WHERE item_id = ?2",
             "UPDATE item_source SET item_id = ?1 WHERE item_id = ?2",
             "UPDATE facet SET target_item_id = ?1 WHERE target_item_id = ?2",
+            "UPDATE item SET note = note || CASE WHEN note = '' THEN '' ELSE char(10) END || (SELECT note FROM item WHERE id = ?2)
+             WHERE id = ?1 AND ?1 <> ?2 AND (SELECT note FROM item WHERE id = ?2) <> ''",
             "DELETE FROM item WHERE id = ?2 AND ?1 <> ?2",
         ];
         self.conn.transaction(|conn| {

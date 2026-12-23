@@ -29,6 +29,54 @@ scope.all:
   zh-TW: 全部
   ja: すべて
   ko: 전체
+scope.recent:
+  en: Recently added
+  zh-CN: 最近添加
+  zh-TW: 最近新增
+  ja: 最近追加
+  ko: 최근 추가
+scope.unsorted:
+  en: Not sorted yet
+  zh-CN: 还没整理
+  zh-TW: 還沒整理
+  ja: 未整理
+  ko: 정리 안 됨
+filter.unlinked:
+  en: Not linked to BOOTH
+  zh-CN: 未关联 BOOTH
+  zh-TW: 未關聯 BOOTH
+  ja: BOOTH 未リンク
+  ko: BOOTH 미연결
+nav.less:
+  en: Show fewer
+  zh-CN: 收起
+  zh-TW: 收起
+  ja: 閉じる
+  ko: 접기
+root.offline:
+  en: Folder offline
+  zh-CN: 目录离线
+  zh-TW: 目錄離線
+  ja: フォルダーに接続できません
+  ko: 폴더에 연결할 수 없음
+item.note:
+  en: Note
+  zh-CN: 备注
+  zh-TW: 備註
+  ja: メモ
+  ko: 메모
+note.placeholder:
+  en: For your future self; search finds it too
+  zh-CN: 写给以后的自己，也能搜到
+  zh-TW: 寫給以後的自己，也能搜到
+  ja: あとで見返すメモ。検索でも見つかります
+  ko: 나중에 볼 메모, 검색도 됩니다
+hit.note:
+  en: "Note: %{text}"
+  zh-CN: 备注：%{text}
+  zh-TW: 備註：%{text}
+  ja: メモ：%{text}
+  ko: "메모: %{text}"
 folder.new:
   en: New collection
   zh-CN: 新建收藏夹
@@ -275,18 +323,114 @@ item.attributes:
   zh-TW: 屬性
   ja: 属性
   ko: 속성
-item.no_attributes:
-  en: Nothing recognized yet
-  zh-CN: 还没有识别出属性
-  zh-TW: 還沒有識別出屬性
-  ja: まだ認識された属性はありません
-  ko: 아직 인식된 속성이 없습니다
 item.my_tags:
   en: My tags
   zh-CN: 我的标签
   zh-TW: 我的標籤
   ja: マイタグ
   ko: 내 태그
+condition.wearer:
+  en: For
+  zh-CN: 给谁用
+  zh-TW: 給誰用
+  ja: 対応アバター
+  ko: 누구용
+condition.part:
+  en: Parts
+  zh-CN: 零件
+  zh-TW: 零件
+  ja: パーツ
+  ko: 파츠
+condition.keep:
+  en: Keep as a condition
+  zh-CN: 存为常用
+  zh-TW: 存為常用
+  ja: よく使う条件に保存
+  ko: 자주 쓰는 조건으로 저장
+condition.name:
+  en: Name
+  zh-CN: 名字
+  zh-TW: 名字
+  ja: 名前
+  ko: 이름
+condition.words:
+  en: "Spellings, separated by commas: Mafuyu, 真冬, まふゆ"
+  zh-CN: 几种写法，用逗号分开：Mafuyu，真冬，まふゆ
+  zh-TW: 幾種寫法，用逗號分開：Mafuyu，真冬，まふゆ
+  ja: 表記ゆれをカンマで区切る：Mafuyu、真冬、まふゆ
+  ko: "여러 표기를 쉼표로 구분: Mafuyu, 真冬, まふゆ"
+condition.save:
+  en: Save
+  zh-CN: 保存
+  zh-TW: 儲存
+  ja: 保存
+  ko: 저장
+condition.edit:
+  en: Edit
+  zh-CN: 管理
+  zh-TW: 管理
+  ja: 編集
+  ko: 편집
+condition.done:
+  en: Done
+  zh-CN: 完成
+  zh-TW: 完成
+  ja: 完了
+  ko: 완료
+condition.clear:
+  en: Clear
+  zh-CN: 全部取消
+  zh-TW: 全部取消
+  ja: すべて解除
+  ko: 모두 해제
+tag.on_part:
+  en: "Tags on %{name} only"
+  zh-CN: "标签（只打在 %{name} 上）"
+  zh-TW: "標籤（只打在 %{name} 上）"
+  ja: "%{name} だけのタグ"
+  ko: "%{name}에만 붙는 태그"
+tag.whole_item:
+  en: Tag the whole item instead
+  zh-CN: 改为给整个商品打标签
+  zh-TW: 改為給整個商品打標籤
+  ja: 商品全体にタグを付ける
+  ko: 상품 전체에 태그 달기
+batch.all:
+  en: Select all
+  zh-CN: 全选这些
+  zh-TW: 全選這些
+  ja: すべて選択
+  ko: 모두 선택
+batch.chosen:
+  en: "%{count} selected"
+  zh-CN: 已选 %{count} 个
+  zh-TW: 已選 %{count} 個
+  ja: "%{count} 件を選択中"
+  ko: "%{count}개 선택됨"
+batch.tags:
+  en: Tags, separated by commas
+  zh-CN: 标签，用逗号分开写几个
+  zh-TW: 標籤，用逗號分開寫幾個
+  ja: タグ（カンマで区切る）
+  ko: 태그(쉼표로 구분)
+batch.tag:
+  en: Tag
+  zh-CN: 打标签
+  zh-TW: 打標籤
+  ja: タグ付け
+  ko: 태그 달기
+batch.folder:
+  en: Add to collection…
+  zh-CN: 放进收藏夹…
+  zh-TW: 放進收藏夾…
+  ja: コレクションに追加…
+  ko: 컬렉션에 추가…
+batch.clear:
+  en: Clear selection
+  zh-CN: 取消选择
+  zh-TW: 取消選擇
+  ja: 選択を解除
+  ko: 선택 해제
 tag.similar:
   en: Similar tags exist, use one?
   zh-CN: 已有相近的标签，用它吗：
@@ -383,6 +527,18 @@ status.scanning:
   zh-TW: 正在掃描來源目錄…
   ja: ソースフォルダーをスキャン中…
   ko: 소스 폴더 스캔 중…
+part.alone:
+  en: Stands alone
+  zh-CN: 可单独拿
+  zh-TW: 可單獨拿
+  ja: 単体で使える
+  ko: 단독 사용 가능
+part.within:
+  en: Part of the set
+  zh-CN: 在这套衣服里
+  zh-TW: 在這套衣服裡
+  ja: セットの一部
+  ko: 세트의 일부
 hit.package:
   en: "Match: %{name} (in %{package})"
   zh-CN: 命中：%{name}（在 %{package} 里）
@@ -437,12 +593,6 @@ booth.not_a_link:
   zh-TW: 這不是 BOOTH 商品連結
   ja: BOOTH の商品リンクではありません
   ko: BOOTH 상품 링크가 아닙니다
-scope.unlinked:
-  en: Not linked to BOOTH
-  zh-CN: 未关联 BOOTH
-  zh-TW: 未關聯 BOOTH
-  ja: BOOTH 未リンク
-  ko: BOOTH 미연결
 facet.part:
   en: Part
   zh-CN: 部件
@@ -485,12 +635,6 @@ view.list:
   zh-TW: 列表
   ja: リスト
   ko: 목록
-booth.unlinked:
-  en: Not linked to BOOTH yet. Linking fetches the cover, the item name and the shop.
-  zh-CN: 还没有关联 BOOTH 商品，关联后会获取封面、商品名和店铺。
-  zh-TW: 還沒有關聯 BOOTH 商品，關聯後會取得封面、商品名和店鋪。
-  ja: BOOTH の商品とまだリンクしていません。リンクするとカバー・商品名・ショップを取得します。
-  ko: 아직 BOOTH 상품과 연결되지 않았습니다. 연결하면 커버, 상품명, 상점을 가져옵니다.
 booth.linked:
   en: Linked
   zh-CN: 已关联

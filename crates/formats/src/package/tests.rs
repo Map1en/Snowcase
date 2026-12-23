@@ -30,7 +30,7 @@ fn lists_each_guid_with_its_path_and_whether_it_is_a_file_with_a_preview() {
         (&format!("{FOLDER}/pathname"), "Assets/SampleShop/Mafuyu　Variant".as_bytes()),
     ]);
 
-    let assets = list_unitypackage(Cursor::new(bytes)).unwrap();
+    let assets = list_unitypackage(Cursor::new(bytes), |bytes| Some(format!("{} bytes", bytes.len()))).unwrap();
 
     assert_eq!(
         assets,
@@ -39,13 +39,13 @@ fn lists_each_guid_with_its_path_and_whether_it_is_a_file_with_a_preview() {
                 guid: HAIR.into(),
                 path: "Assets/SampleShop/Mafuyu/Hair.png".into(),
                 is_file: true,
-                has_preview: true,
+                preview: Some("3 bytes".into()),
             },
             PackageAsset {
                 guid: FOLDER.into(),
                 path: "Assets/SampleShop/Mafuyu　Variant".into(),
                 is_file: false,
-                has_preview: false,
+                preview: None,
             },
         ]
     );
@@ -61,7 +61,7 @@ fn dot_slash_prefixes_apple_double_members_and_stray_files_are_handled() {
         (".icon.png", b"icon"),
     ]);
 
-    let assets = list_unitypackage(Cursor::new(bytes)).unwrap();
+    let assets = list_unitypackage(Cursor::new(bytes), |bytes| Some(format!("{} bytes", bytes.len()))).unwrap();
 
     assert_eq!(assets.len(), 1);
     assert_eq!(assets[0].path, "Assets/S_Halo/Halo.prefab");
@@ -70,5 +70,5 @@ fn dot_slash_prefixes_apple_double_members_and_stray_files_are_handled() {
 
 #[test]
 fn a_file_that_is_not_gzip_is_an_error() {
-    assert!(list_unitypackage(Cursor::new(b"Mac OS X AppleDouble".to_vec())).is_err());
+    assert!(list_unitypackage(Cursor::new(b"Mac OS X AppleDouble".to_vec()), |_| None).is_err());
 }

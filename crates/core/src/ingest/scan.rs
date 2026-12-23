@@ -30,6 +30,19 @@ pub struct Walk {
     pub errors: Vec<WalkError>,
 }
 
+impl Walk {
+    pub fn unread(&self, path: &str) -> bool {
+        self.errors.iter().any(|error| {
+            let rest = path.strip_prefix(error.rel_path.as_str());
+            error.rel_path.is_empty() || rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
+    }
+}
+
+pub fn readable(root: &Path) -> bool {
+    fs::read_dir(root).is_ok()
+}
+
 pub fn walk(root: &Path) -> Walk {
     let mut walk = Walk::default();
     if is_unity_project(root) {

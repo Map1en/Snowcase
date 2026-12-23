@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufReader, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use snowcase_formats::{
@@ -16,8 +16,9 @@ use snowcase_store::{
 use snowcase_booth::shortcut_item_id;
 
 use super::Library;
+use super::edit::write_once;
 use crate::ingest::vn3::{PARSER_VERSION, Vn3License, parse_vn3};
-use crate::snapshot::{PackageSummary, item_node, record};
+use crate::snapshot::{PackageSummary, item_node, record, thumb_path};
 
 const LICENSE_LIMIT: u64 = 4 * 1024 * 1024;
 const SHORTCUT_LIMIT: u64 = 64 * 1024;
@@ -26,7 +27,7 @@ const SHORTCUT_LIMIT: u64 = 64 * 1024;
 pub enum Task {
     Fingerprint,
     Crc { expected: u32 },
-    Package { member: Option<String>, bytes: u64, fingerprint: String },
+    Package { member: Option<String>, bytes: u64, fingerprint: String, thumbs: PathBuf },
     License { member: Option<String>, bytes: u64, fingerprint: String },
     Shortcut { member: Option<String>, bytes: u64, fingerprint: String },
 }
@@ -69,13 +70,18 @@ pub fn run(work: Work) -> Outcome {
         .and_then(|file| match &work.task {
             Task::Fingerprint => quick_fingerprint(file, work.size).map(Done::Fingerprint),
             Task::Crc { .. } => crc32(BufReader::new(file)).map(Done::Crc),
-            Task::Package { member, .. } => {
+            Task::Package { member, thumbs, .. } => {
                 let reader = BufReader::new(file);
+                let mut unsaved = None;
+                let keep = |bytes: &[u8]| save_preview(thumbs, bytes).map_err(|error| unsaved = Some(error)).ok();
                 let assets = match member {
-                    None => list_unitypackage(reader),
-                    Some(member) => list_zipped_unitypackage(reader, member),
+                    None => list_unitypackage(reader, keep),
+                    Some(member) => list_zipped_unitypackage(reader, member, keep),
                 };
-                Ok(Done::Package(assets.map_err(|error| error.to_string())))
+                match unsaved {
+                    Some(error) => Err(error),
+                    None => Ok(Done::Package(assets.map_err(|error| error.to_string()))),
+                }
             }
             Task::License { member, .. } => {
                 let text = read_limited(file, member.as_deref(), LICENSE_LIMIT).map_err(|error| error.to_string()).and_then(|bytes| pdf_text(&bytes));
@@ -88,6 +94,12 @@ pub fn run(work: Work) -> Outcome {
         })
         .map_err(|error| error.to_string());
     Outcome { work, result }
+}
+
+fn save_preview(thumbs: &Path, bytes: &[u8]) -> std::io::Result<String> {
+    let hash = blake3::hash(bytes).to_hex().to_string();
+    write_once(&thumb_path(thumbs, &hash), bytes)?;
+    Ok(hash)
 }
 
 fn read_limited(file: File, member: Option<&str>, limit: u64) -> std::io::Result<Vec<u8>> {
@@ -190,6 +202,7 @@ impl Library {
                 member,
                 bytes,
                 fingerprint: fingerprint.clone(),
+                thumbs: self.thumbs_dir.clone(),
             };
             let license = |member: Option<String>, bytes: u64| Task::License {
                 member,

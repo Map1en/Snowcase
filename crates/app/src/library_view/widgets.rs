@@ -4,7 +4,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::snapshot::Snapshot;
-use snowcase_core::ItemId;
+use snowcase_core::{Item, ItemId};
 
 use crate::i18n::tr;
 
@@ -73,7 +73,38 @@ pub(crate) fn placeholder_seed(library: &Snapshot, id: ItemId) -> String {
     shop.or_else(|| library.item(id).map(|item| item.title.clone())).unwrap_or_default()
 }
 
+pub(crate) fn initial_tile(library: &Snapshot, item: &Item, side: Pixels) -> Div {
+    div()
+        .size(side)
+        .flex_shrink_0()
+        .rounded_sm()
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_xs()
+        .font_bold()
+        .text_color(gpui_kit::white().opacity(0.85))
+        .bg(placeholder_color(&placeholder_seed(library, item.id)))
+        .child(initials(&item.title).chars().next().map(String::from).unwrap_or_default())
+}
+
+pub(crate) fn mini_cover(library: &Snapshot, item: &Item, side: Pixels, theme: &Theme) -> Div {
+    match library.cover_small_path(item.id).or_else(|| library.cover_path(item.id)) {
+        Some(path) => div()
+            .size(side)
+            .flex_shrink_0()
+            .rounded_sm()
+            .overflow_hidden()
+            .bg(theme.muted)
+            .child(img(path).size_full().object_fit(ObjectFit::Cover)),
+        None => initial_tile(library, item, side),
+    }
+}
+
 const CARD_COVER_LIMIT: f32 = 160.;
+
+const CARD_BADGE_MIN: f32 = 120.;
 
 pub(crate) fn cover(library: &Snapshot, id: ItemId, height: Pixels, theme: &Theme) -> Div {
     let frame = div()
@@ -91,7 +122,7 @@ pub(crate) fn cover(library: &Snapshot, id: ItemId, height: Pixels, theme: &Them
         return frame.bg(theme.muted).child(img(path).size_full().object_fit(ObjectFit::Cover));
     }
     let title = library.item(id).map(|item| initials(&item.title)).unwrap_or_default();
-    let extension = library.main_extension(id);
+    let extension = library.main_extension(id).filter(|_| height >= px(CARD_BADGE_MIN));
     let big = height > px(160.);
     frame
         .flex()

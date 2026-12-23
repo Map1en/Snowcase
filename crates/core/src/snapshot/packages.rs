@@ -12,6 +12,8 @@ pub struct PackageSummary {
     pub shop: Option<String>,
     pub error: Option<String>,
     pub paths: Vec<String>,
+    pub(crate) lower: Vec<String>,
+    pub previews: Vec<Option<String>>,
 }
 
 const SHOP_SHARE: f64 = 0.6;
@@ -60,6 +62,8 @@ impl PackageSummary {
                     shop: shop_of(&files),
                     error: None,
                     paths: files.iter().map(|path| (*path).to_owned()).collect(),
+                    lower: files.iter().map(|path| path.to_lowercase()).collect(),
+                    previews: assets.iter().filter(|asset| asset.is_file).map(|asset| asset.preview.clone()).collect(),
                 }
             }
         }
@@ -87,15 +91,27 @@ impl Snapshot {
         .map(Arc::as_ref)
     }
 
-    pub(crate) fn package_roots(&self, id: ItemId) -> HashSet<&str> {
+    pub(crate) fn home_of<'a>(&self, file: &'a ItemFile) -> (BlobId, Option<&'a str>) {
+        file.extracted_from_blob_id
+            .filter(|archive| self.item_file(file.item_id, *archive).is_some())
+            .zip(file.extracted_from_path.as_deref())
+            .map_or((file.blob_id, None), |(archive, member)| (archive, Some(member)))
+    }
+
+    pub(crate) fn located_packages(&self, id: ItemId) -> Vec<(BlobId, Option<&str>, &PackageSummary)> {
         self.item_files(id)
             .iter()
             .flat_map(|file| {
-                let inside = self.packages_in(file.blob_id).into_iter().map(|(_, summary)| summary);
-                self.package_of(file).into_iter().chain(inside).collect::<Vec<_>>()
+                let (blob, member) = self.home_of(file);
+                let own = self.package_of(file).map(|summary| (blob, member, summary));
+                let inside = self.packages_in(file.blob_id).into_iter().map(|(member, summary)| (file.blob_id, Some(member), summary));
+                own.into_iter().chain(inside)
             })
-            .filter_map(|summary| summary.root.as_deref())
             .collect()
+    }
+
+    pub(crate) fn package_roots(&self, id: ItemId) -> HashSet<&str> {
+        self.located_packages(id).into_iter().filter_map(|(_, _, summary)| summary.root.as_deref()).collect()
     }
 
     pub fn merge_candidates(&self, id: ItemId) -> Vec<ItemId> {
@@ -123,12 +139,9 @@ impl Snapshot {
 
     pub(crate) fn shop_from_packages(&self, id: ItemId) -> Option<String> {
         let mut shops: HashMap<&str, usize> = HashMap::new();
-        for file in self.item_files(id) {
-            let inside = self.packages_in(file.blob_id).into_iter().map(|(_, summary)| summary);
-            for summary in self.package_of(file).into_iter().chain(inside) {
-                if let Some(shop) = &summary.shop {
-                    *shops.entry(shop).or_default() += summary.files;
-                }
+        for (_, _, summary) in self.located_packages(id) {
+            if let Some(shop) = &summary.shop {
+                *shops.entry(shop).or_default() += summary.files;
             }
         }
         shops

@@ -124,3 +124,10 @@ CREATE TABLE item_folder (
     PRIMARY KEY (item_id, folder_id)
 );
 CREATE INDEX item_folder_folder ON item_folder(folder_id);
+
+CREATE TABLE condition (
+    id INTEGER PRIMARY KEY NOT NULL,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    rule TEXT NOT NULL
+);

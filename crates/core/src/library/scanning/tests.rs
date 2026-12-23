@@ -222,6 +222,43 @@ fn deleting_the_zip_promotes_its_extracted_copies() {
 }
 
 #[test]
+fn a_tag_on_an_extracted_picture_outlives_the_copy_and_moves_to_it_when_the_zip_goes() {
+    for zip_goes in [false, true] {
+        let mut fx = fixture();
+        outfit(fx.root());
+        fx.scan();
+        let item = fx.only_item();
+        let part = fx.library.parts(item, &crate::snapshot::Filter::search("body")).remove(0);
+        assert_eq!(part.node.inner_path.as_deref(), Some("Outfit/body.png"));
+        let package = snowcase_store::FacetNode { inner_path: Some("Outfit/Outfit.unitypackage!/Assets/Ring.prefab".into()), ..part.node.clone() };
+        let neighbour = snowcase_store::FacetNode { inner_path: Some("Outfit/body.png2".into()), ..part.node.clone() };
+        fx.library.tag_all(&[part.node.clone(), package.clone(), neighbour.clone()], &["olive"]).unwrap();
+
+        if zip_goes {
+            fs::remove_file(fx.root().join("Outfit_v1.0.zip")).unwrap();
+        } else {
+            fs::remove_dir_all(fx.root().join("Outfit_v1.0")).unwrap();
+        }
+        fx.scan();
+
+        let found = fx.library.query(&crate::snapshot::Filter::search("olive"), crate::snapshot::SortKey::Name);
+        assert_eq!(found.len(), 1, "zip goes: {zip_goes}");
+        assert_eq!(fx.library.has_node(&part.node), !zip_goes);
+        assert_eq!(fx.library.tags_on(&part.node).is_empty(), zip_goes);
+        if zip_goes {
+            let moved = fx.library.parts(item, &crate::snapshot::Filter::search("olive"));
+            assert_eq!(moved.iter().map(|part| (part.path.as_str(), part.node.inner_path.as_deref())).collect::<Vec<_>>(), [("body.png", None)]);
+            let copy = fx.library.files(item).into_iter().find(|view| view.file.file_name == "Outfit.unitypackage").unwrap().blob.id;
+            let inside = snowcase_store::FacetNode { item_id: item, blob_id: Some(copy), inner_path: Some("Assets/Ring.prefab".into()) };
+            assert_eq!(fx.library.tags_on(&inside).len(), 1);
+            assert_eq!(fx.library.tags_on(&neighbour).len(), 1, "another member of the zip keeps its tag");
+        }
+        let dir = fx._data.path().to_path_buf();
+        assert_matches_a_full_reload(&fx.library, &dir);
+    }
+}
+
+#[test]
 fn a_missing_file_that_comes_back_is_present_again() {
     let mut fx = fixture();
     write(fx.root(), "Hair.unitypackage", PACKAGE);
@@ -305,4 +342,30 @@ fn removing_a_root_drops_items_that_live_only_there_and_keeps_the_rest() {
     assert_eq!(fx.library.roots().len(), 1);
     assert!(fx.root().join("Hair.unitypackage").exists(), "files on disk are left alone");
     assert_matches_a_full_reload(&fx.library, fx._data.path());
+}
+
+#[test]
+fn files_under_a_folder_that_could_not_be_read_are_not_called_missing() {
+    let mut fixture = fixture();
+    outfit(fixture.root());
+    write(fixture.root(), "Other/Lamp.unitypackage", b"lamp");
+    fixture.scan();
+    let files = |library: &Library| -> Vec<(usize, usize)> {
+        let views = library.items().iter().map(|item| library.files(item.id));
+        views.map(|files| (files.len(), files.iter().flat_map(|file| &file.locations).filter(|l| l.state == LocationState::Present).count())).collect()
+    };
+    let before = files(&fixture.library);
+
+    for unread in ["", "Outfit_v1.0"] {
+        let mut scan = scan::read_root(fixture.root(), CodePage::Other, &fixture.library.archives);
+        scan.walk.files.retain(|file| !unread.is_empty() && !file.rel_path.starts_with("Outfit_v1.0/"));
+        scan.plan.groups.clear();
+        scan.walk.errors.push(WalkError { rel_path: unread.into(), message: "gone".into() });
+        let copied = fixture.library.snapshot.catalog.locations.iter().find(|location| location.rel_path.ends_with("body.png")).unwrap();
+        let (path, modified_ms) = (format!("Copy{}/body.png", unread.len()), copied.modified_ms);
+        scan.walk.files.push(FoundFile { rel_path: path, size: TEXTURE.len() as u64, modified_ms, kind: snowcase_formats::FileKind::Image });
+        let report = fixture.library.apply_scan(scan).unwrap();
+        assert_eq!((report.missing, report.removed_copies, report.moved), (0, 0, 0), "{unread:?}");
+        assert_eq!(files(&fixture.library), before);
+    }
 }

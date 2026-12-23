@@ -6,7 +6,7 @@ use snowcase_store::{Cache, ItemId, Store, StoreError};
 
 use crate::ingest::scan::ArchiveCache;
 use crate::ingest::vn3::PARSER_VERSION;
-use crate::snapshot::{Licenses, PackageSummary, Snapshot, record};
+use crate::snapshot::{Condition, Licenses, PackageSummary, Snapshot, record};
 
 mod edit;
 mod jobs;
@@ -18,6 +18,7 @@ pub use jobs::{Done, Outcome, Task, Work, run};
 pub use scanning::ScanReport;
 
 const MEDIA: &str = "media";
+const THUMBS: &str = "thumbs";
 
 pub const DEFAULT_FOLDER: &str = "Default";
 
@@ -37,7 +38,12 @@ impl Library {
             catalog = store.load()?;
         }
         let opened = Cache::open(dir).and_then(|mut cache| {
-            let packages = cache.load_packages()?;
+            let mut packages = cache.load_packages()?;
+            let pictured = packages.iter().flat_map(|scanned| scanned.result.iter().flatten()).any(|asset| asset.preview.is_some());
+            if pictured && !dir.join(THUMBS).exists() {
+                cache.forget_packages()?;
+                packages.clear();
+            }
             let licenses = cache.load_licenses()?;
             let shortcuts = cache.load_shortcuts()?;
             let lookups = cache.load_lookups()?;
@@ -51,7 +57,9 @@ impl Library {
             }
         };
         let mut snapshot = Snapshot::new(catalog);
+        snapshot.conditions = Arc::new(store.load_conditions()?.into_iter().filter_map(Condition::restore).collect());
         snapshot.media_dir = dir.join(MEDIA);
+        snapshot.thumbs_dir = dir.join(THUMBS);
         snapshot.packages = Arc::new(
             packages
                 .iter()

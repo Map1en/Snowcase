@@ -87,7 +87,7 @@ fn a_scan_leaves_fingerprints_for_every_file_and_a_crc_for_each_extracted_copy()
 
 #[test]
 fn packages_are_read_after_the_files_and_reuse_their_fingerprints() {
-    let (_data, _assets, mut library) = scanned(PACKAGE);
+    let (data, _assets, mut library) = scanned(PACKAGE);
 
     let files: Vec<Outcome> = library.pending_files().into_iter().map(run).collect();
     library.apply_work(&files).unwrap();
@@ -102,7 +102,7 @@ fn packages_are_read_after_the_files_and_reuse_their_fingerprints() {
         tasks(&library),
         [(
             "Outfit.unitypackage".into(),
-            Task::Package { member: None, bytes: PACKAGE.len() as u64, fingerprint: fingerprint("Outfit.unitypackage") },
+            Task::Package { member: None, bytes: PACKAGE.len() as u64, fingerprint: fingerprint("Outfit.unitypackage"), thumbs: data.path().join("thumbs") },
         )]
     );
 }
@@ -344,6 +344,150 @@ fn searching_finds_a_part_inside_a_package_and_says_where_it_is() {
             path: "Assets/Shop/Hair/Hair.prefab".into(),
         })
     );
+}
+
+#[test]
+fn every_matching_part_is_listed_once_with_the_picture_stored_while_reading() {
+    let data = tempfile::tempdir().unwrap();
+    let assets = tempfile::tempdir().unwrap();
+    let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+    let paths = ["Assets/Shop/Ring/Textures/Ring.png", "Assets/Shop/Ring/Ring_10.prefab", "Assets/Shop/Ring/Ring_2.prefab", "Assets/Shop/Ring/Box.prefab"];
+    for (n, path) in paths.iter().enumerate() {
+        let mut members = vec![("pathname", path.as_bytes()), ("asset", b"data".as_slice())];
+        if path.ends_with(".prefab") {
+            members.push(("preview.png", path.as_bytes()));
+        }
+        for (name, bytes) in members {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(bytes.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder.append_data(&mut header, format!("{n:032x}/{name}"), bytes).unwrap();
+        }
+    }
+    let package = builder.into_inner().unwrap().finish().unwrap();
+    write_zip(assets.path(), "Rings.zip", &[("Rings/Rings.unitypackage", &package)]);
+    write(assets.path(), "Rings/Rings/Rings.unitypackage", &package);
+    let mut library = Library::open(data.path()).unwrap();
+    library.scan_root(assets.path(), CodePage::Other).unwrap();
+    run_all(&mut library);
+    let id = library.items()[0].id;
+    let parts = |library: &Library, search: &str| {
+        library.parts(id, &crate::snapshot::Filter::search(search)).into_iter().map(|part| (part.name().to_owned(), part.stands_alone)).collect::<Vec<_>>()
+    };
+
+    assert_eq!(library.items().len(), 1);
+    let expected = [("Ring_2.prefab".to_owned(), true), ("Ring_10.prefab".to_owned(), true), ("Ring.png".to_owned(), false)];
+    assert_eq!(parts(&library, " ring"), expected, "the folder name alone does not make Box.prefab a match");
+    assert!(parts(&library, "").is_empty());
+    let picture = |library: &Library| {
+        let part = library.parts(id, &crate::snapshot::Filter::search("Ring_2")).remove(0);
+        fs::read(library.preview_path(&part.preview.unwrap())).unwrap()
+    };
+    assert_eq!(picture(&library), paths[2].as_bytes());
+    drop(library);
+
+    let reopened = Library::open(data.path()).unwrap();
+    assert_eq!(parts(&reopened, "ring"), expected);
+    assert_eq!(picture(&reopened), paths[2].as_bytes());
+}
+
+#[test]
+fn files_with_the_same_name_are_all_listed_and_of_two_equal_paths_the_tagged_one_is_shown() {
+    let data = tempfile::tempdir().unwrap();
+    let assets = tempfile::tempdir().unwrap();
+    write(assets.path(), "Rings/Black/body.png", b"black");
+    write(assets.path(), "Rings/White/body.png", b"white");
+    write(assets.path(), "Rings/A.unitypackage", &unitypackage(&["Assets/Shop/Rings/Ring.prefab", "Assets/Shop/Rings/A.mat"]));
+    write(assets.path(), "Rings/B.unitypackage", &unitypackage(&["Assets/Shop/Rings/Ring.prefab", "Assets/Shop/Rings/B.mat"]));
+    let mut library = Library::open(data.path()).unwrap();
+    library.scan_root(assets.path(), CodePage::Other).unwrap();
+    run_all(&mut library);
+    let id = library.items()[0].id;
+
+    assert_eq!(library.parts(id, &crate::snapshot::Filter::search("body")).len(), 2);
+    let shown = library.parts(id, &crate::snapshot::Filter::search("ring.prefab"));
+    assert_eq!(shown.len(), 1);
+    let packages = library.files(id).into_iter().filter(|view| view.file.file_name.ends_with(".unitypackage")).map(|view| view.blob.id);
+    let other = packages.filter(|blob| Some(*blob) != shown[0].node.blob_id).next().unwrap();
+    let hidden = snowcase_store::FacetNode { blob_id: Some(other), ..shown[0].node.clone() };
+    library.tag(&hidden, "olive").unwrap();
+
+    let shown = library.parts(id, &crate::snapshot::Filter::search("ring.prefab"));
+    assert_eq!((shown.len(), &shown[0].node), (1, &hidden));
+}
+
+#[test]
+fn pictures_deleted_from_the_cache_folder_are_read_again_after_reopening() {
+    let data = tempfile::tempdir().unwrap();
+    let assets = tempfile::tempdir().unwrap();
+    let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+    for (name, bytes) in [("pathname", b"Assets/Shop/Ring/Ring.prefab".as_slice()), ("asset", b"data"), ("preview.png", b"picture")] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder.append_data(&mut header, format!("{:032x}/{name}", 1), bytes).unwrap();
+    }
+    write(assets.path(), "Ring.unitypackage", &builder.into_inner().unwrap().finish().unwrap());
+    let mut library = Library::open(data.path()).unwrap();
+    library.scan_root(assets.path(), CodePage::Other).unwrap();
+    run_all(&mut library);
+    let id = library.items()[0].id;
+    let picture = |library: &Library| library.preview_path(library.parts(id, &crate::snapshot::Filter::search("ring"))[0].preview.as_deref().unwrap());
+    assert!(picture(&library).exists());
+    drop(library);
+
+    fs::remove_dir_all(data.path().join("thumbs")).unwrap();
+    let mut library = Library::open(data.path()).unwrap();
+    library.scan_root(assets.path(), CodePage::Other).unwrap();
+    run_all(&mut library);
+    assert!(picture(&library).exists());
+    drop(library);
+    assert!(Library::open(data.path()).unwrap().pending_contents().is_empty());
+
+    fs::write(data.path().join("blocked"), b"a file where the folder should be").unwrap();
+    let work = Work {
+        blob_id: BlobId(1),
+        path: assets.path().join("Ring.unitypackage"),
+        size: 1,
+        task: Task::Package { member: None, bytes: 1, fingerprint: "x".into(), thumbs: data.path().join("blocked") },
+    };
+    assert!(run(work).result.is_err(), "a package whose pictures could not be saved is not done");
+}
+
+#[test]
+fn a_tag_on_one_part_finds_that_part_and_outlives_the_extracted_copy() {
+    let data = tempfile::tempdir().unwrap();
+    let assets = tempfile::tempdir().unwrap();
+    let rings = unitypackage(&["Assets/Shop/Rings/Ring_01.prefab", "Assets/Shop/Rings/Ring_07.prefab"]);
+    write_zip(assets.path(), "Rings.zip", &[("Rings/Rings.unitypackage", &rings)]);
+    write(assets.path(), "Rings/Rings/Rings.unitypackage", &rings);
+    let mut library = Library::open(data.path()).unwrap();
+    library.scan_root(assets.path(), CodePage::Other).unwrap();
+    run_all(&mut library);
+    let id = library.items()[0].id;
+    let names = |library: &Library, search: &str| library.parts(id, &crate::snapshot::Filter::search(search)).iter().map(|part| part.name().to_owned()).collect::<Vec<_>>();
+    let seventh = library.parts(id, &crate::snapshot::Filter::search("Ring_07")).remove(0).node;
+    assert_eq!(seventh.inner_path.as_deref(), Some("Rings/Rings.unitypackage!/Assets/Shop/Rings/Ring_07.prefab"));
+
+    library.tag(&seventh, "olive branch").unwrap();
+
+    assert_eq!(names(&library, "olive"), ["Ring_07.prefab"]);
+    assert_eq!(library.parts(id, &crate::snapshot::Filter::search("olive"))[0].tags, ["olive branch"]);
+    assert!(library.item_tags(id).is_empty());
+    let found = library.query(&crate::snapshot::Filter::search("olive"), crate::snapshot::SortKey::Name);
+    assert_eq!(found.iter().map(|item| item.id).collect::<Vec<_>>(), [id]);
+
+    fs::remove_dir_all(assets.path().join("Rings")).unwrap();
+    library.scan_root(assets.path(), CodePage::Other).unwrap();
+    run_all(&mut library);
+    assert_eq!(library.files(id).len(), 1);
+    assert_eq!(names(&library, "olive"), ["Ring_07.prefab"]);
+
+    let tag = library.tags_on(&seventh)[0].id;
+    library.untag(&seventh, tag).unwrap();
+    assert!(names(&library, "olive").is_empty());
 }
 
 fn license_reads(outcomes: &[Outcome]) -> Vec<(String, Option<String>)> {
