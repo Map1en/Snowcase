@@ -4,12 +4,14 @@ use chrono::{DateTime, Local, TimeZone};
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::*;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use snowcase_core::library::folder_size;
 use snowcase_core::{Backup, StoreError, list_backups};
 
 use super::Shell;
 use crate::i18n::{self, LOCALES, error_message, tr};
+use crate::library_store::SyncNote;
 use crate::library_view::format_size;
 use crate::utils::prefs;
 
@@ -177,6 +179,45 @@ impl Shell {
                     })),
             )
             .child(div().flex_1().min_w_0().text_xs().text_color(muted).child(tr!(cx, "settings.booth_about")));
+        let store = self.store.read(cx);
+        let (signed_in, syncing) = (store.is_signed_in(), store.is_syncing());
+        let purchases = store.can_sign_in().then(|| {
+            let sync = if signed_in { tr!(cx, "purchases.sync") } else { tr!(cx, "purchases.sign_in") };
+            let note = store.sync_note().map(|note| match note {
+                SyncNote::Reading(page) => tr!(cx, "purchases.reading", page = page),
+                SyncNote::Done { products, matched } => tr!(cx, "purchases.done", products = products, matched = matched),
+                SyncNote::Expired => tr!(cx, "purchases.expired"),
+                SyncNote::Refused => tr!(cx, "purchases.refused"),
+                SyncNote::Failed(error) => tr!(cx, "purchases.failed", error = error),
+            });
+            row("".into())
+                .child(
+                    Button::new("sync-purchases")
+                        .outline()
+                        .small()
+                        .label(sync)
+                        .loading(syncing)
+                        .disabled(syncing)
+                        .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |store, cx| store.sync_purchases(cx)))),
+                )
+                .when(signed_in, |row| {
+                    row.child(
+                        Button::new("sign-out-booth")
+                            .ghost()
+                            .small()
+                            .label(tr!(cx, "purchases.sign_out"))
+                            .disabled(syncing)
+                            .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |store, cx| store.sign_out(cx)))),
+                    )
+                })
+                .child(match note {
+                    Some(note) => div().id("sync-note").test_support().flex_1().min_w_0().text_sm().child(note).into_any_element(),
+                    None => {
+                        let about = tr!(cx, "purchases.about");
+                        div().flex_1().min_w_0().text_xs().text_color(muted).child(about).into_any_element()
+                    }
+                })
+        });
         let cache = row(tr!(cx, "settings.cache"))
             .child(
                 div()
@@ -241,6 +282,7 @@ impl Shell {
             .child(div().text_lg().font_semibold().child(tr!(cx, "nav.settings")))
             .child(row(tr!(cx, "settings.language")).child(languages))
             .child(booth)
+            .children(purchases)
             .child(cache)
             .child(backup)
             .children(note)

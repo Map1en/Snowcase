@@ -18,10 +18,12 @@ use crate::utils::recycle::{Recycle, recycle_bin};
 
 mod cleanup;
 mod lookup;
+mod purchases;
 mod tidy;
 mod watch;
 
 pub use lookup::{BoothAccess, Halt};
+pub use purchases::{Account, SyncNote};
 
 type Job = Box<dyn FnOnce(&mut Library) + Send>;
 
@@ -91,6 +93,7 @@ pub struct LibraryStore {
     shown: u64,
     background: Background,
     lookups: lookup::Lookups,
+    sync: purchases::PurchaseSync,
     watching: watch::Watching,
     tidying: tidy::Tidying,
     cleaning: cleanup::Cleaning,
@@ -113,6 +116,7 @@ impl LibraryStore {
             shown: 0,
             background: Background::default(),
             lookups: lookup::Lookups::default(),
+            sync: purchases::PurchaseSync::default(),
             watching: watch::Watching::default(),
             tidying: tidy::Tidying::default(),
             cleaning: cleanup::Cleaning::default(),

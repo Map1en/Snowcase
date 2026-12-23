@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -10,6 +11,7 @@ use crate::library::Picture;
 
 pub const RULES: i32 = 2;
 pub const DAILY_REQUESTS: i32 = 500;
+pub const STOPPED_BY_BOOTH: i32 = 2 * DAILY_REQUESTS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -64,6 +66,7 @@ pub struct Lookup {
     pub queries: Vec<String>,
     pub shop: Option<String>,
     pub hint: Option<u64>,
+    pub purchased: bool,
     pub files: Vec<String>,
     pub others: Vec<Card>,
 }
@@ -134,19 +137,53 @@ pub fn query_of(title: &str) -> Option<String> {
     (key.chars().count() >= 3 && !key.chars().all(|c| c.is_ascii_digit())).then(|| text.to_owned())
 }
 
+fn download_name(name: &str) -> Option<&str> {
+    name.rsplit(['/', '\\']).next().filter(|name| EXTENSION.is_match(name))
+}
+
+fn download_key(name: &str) -> Option<String> {
+    let name = EXTENSION.replace(download_name(name)?, "");
+    let name = TAIL.replace(&name, "");
+    let name = DATE.replace_all(&name, "");
+    Some(loose(&name)).filter(|key| key.chars().count() >= 3)
+}
+
 fn same_download(local: &str, remote: &str) -> bool {
-    if !EXTENSION.is_match(local) || !EXTENSION.is_match(remote) {
-        return false;
+    download_key(local).is_some_and(|local| download_key(remote) == Some(local))
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Purchases {
+    exact: HashMap<String, Option<u64>>,
+    close: HashMap<String, Option<u64>>,
+}
+
+fn exact_key(name: &str) -> Option<String> {
+    Some(download_name(name)?.nfkc().collect::<String>().to_lowercase())
+}
+
+impl Purchases {
+    pub(crate) fn new(files: impl IntoIterator<Item = (u64, String)>) -> Self {
+        let mut purchases = Self::default();
+        for (id, file) in files {
+            for (known, key) in [(&mut purchases.exact, exact_key(&file)), (&mut purchases.close, download_key(&file))] {
+                let Some(key) = key else {
+                    continue;
+                };
+                known.entry(key).and_modify(|known| *known = known.filter(|known| *known == id)).or_insert(Some(id));
+            }
+        }
+        purchases
     }
-    let core = |name: &str| {
-        let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
-        let name = EXTENSION.replace(name, "");
-        let name = TAIL.replace(&name, "");
-        let name = DATE.replace_all(&name, "");
-        loose(&name)
-    };
-    let local = core(local);
-    local.chars().count() >= 3 && local == core(remote)
+
+    pub(crate) fn product_of(&self, names: &[String]) -> Option<u64> {
+        let only = |known: &HashMap<String, Option<u64>>, key: fn(&str) -> Option<String>| {
+            let mut found = names.iter().filter_map(|name| known.get(&key(name)?));
+            let first = found.next()?;
+            found.all(|other| other == first).then_some(*first)?
+        };
+        only(&self.exact, exact_key).or_else(|| only(&self.close, download_key))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

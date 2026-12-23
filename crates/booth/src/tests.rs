@@ -91,3 +91,24 @@ fn a_shortcut_file_points_at_a_booth_item() {
     assert_eq!(shortcut_item_id("[InternetShortcut]\nURL=vcc://vpm/addRepo?url=https://vpm.nadena.dev/vpm.json"), None);
     assert_eq!(shortcut_item_id("[InternetShortcut]\nURL=12345"), None);
 }
+
+#[test]
+fn purchases_are_read_with_every_file_name_and_the_next_page_is_noticed() {
+    let product = |id: u64, files: &[&str]| {
+        let files: String = files.iter().map(|file| format!(r#"<div class="break-words"><div class="text-14">{file}</div></div>"#)).collect();
+        format!(
+            r#"<a href="https://booth.pm/ja/items/{id}"><img class="l-library-item-thumbnail" src="https://booth.pximg.net/i/1/a.jpg" /></a>
+            <a href="https://booth.pm/ja/items/{id}"><div class="font-bold">Name</div></a><div class="text-14 text-text-gray600">Shop</div>{files}"#
+        )
+    };
+    let page = format!(
+        r#"{}{}<a class="nav-item" href="/library?page=2">2</a><a href="/library?page=13">13</a>"#,
+        product(11, &["Hair_v1.zip", "Hair &amp; Ribbon.zip"]),
+        product(22, &[]),
+    );
+
+    let purchases = parse_purchases(&page);
+
+    assert_eq!(purchases, [Purchase { id: 11, files: vec!["Hair_v1.zip".into(), "Hair & Ribbon.zip".into()] }, Purchase { id: 22, files: Vec::new() }]);
+    assert!(has_page(&page, 2) && has_page(&page, 13) && !has_page(&page, 3));
+}

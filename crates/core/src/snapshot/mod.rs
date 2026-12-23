@@ -8,7 +8,7 @@ use facts::facts_of;
 
 use crate::ingest::project::ProjectScan;
 use crate::library::Edit;
-use crate::lookup::{Lookup, LookupState, LookupSummary, Status};
+use crate::lookup::{Lookup, LookupState, LookupSummary, Purchases, Status};
 
 mod conditions;
 mod disk;
@@ -97,6 +97,7 @@ pub struct Snapshot {
     pub(crate) licenses: Arc<licenses::Licenses>,
     pub(crate) lookups: Arc<HashMap<ItemId, LookupState>>,
     pub(crate) shortcuts: Arc<HashMap<PackageKey, Option<u64>>>,
+    pub(crate) purchases: Arc<Purchases>,
     pub(crate) conditions: Arc<Vec<Condition>>,
     pub(crate) media_dir: PathBuf,
     pub(crate) thumbs_dir: PathBuf,
@@ -121,6 +122,7 @@ impl Snapshot {
             licenses: Arc::default(),
             lookups: Arc::default(),
             shortcuts: Arc::default(),
+            purchases: Arc::default(),
             conditions: Arc::default(),
             media_dir: PathBuf::new(),
             thumbs_dir: PathBuf::new(),

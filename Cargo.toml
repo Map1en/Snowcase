@@ -9,6 +9,8 @@ license = "GPL-3.0-only"
 repository = "https://github.com/Map1en/Snowcase"
 
 [workspace.dependencies]
+wry = "0.58"
+tao = "0.38"
 notify = { version = "9.0.0", default-features = false }
 windows-sys = "0.61.2"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }

@@ -1,9 +1,17 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use gpui_kit::{AppContext, TestAppContext};
+use snowcase_booth::{FetchError, Fetched};
+use snowcase_core::library::Library;
+use snowcase_core::lookup::DAILY_REQUESTS;
 use snowcase_testing::fixtures::{self, Fixture};
 use snowcase_testing::ui::{click, exists, open};
 
 use super::{Page, Shell};
 use crate::i18n;
+use crate::library_store::{Account, BoothAccess, SyncNote};
 
 #[gpui_kit::test]
 fn nav_rail_switches_between_library_tools_and_settings(cx: &mut TestAppContext) {
@@ -240,4 +248,87 @@ fn extracted_copies_go_to_the_recycle_bin_only_after_picking_and_confirming(cx: 
     assert_eq!(removed.lock().unwrap().len(), 1);
     assert!(!copy.exists() && !assets.path().join("Outfits/Coat_v1.0").exists());
     assert!(assets.path().join("Outfits/Coat_v1.0.zip").exists());
+}
+
+struct Buyer {
+    signed_in: AtomicBool,
+    expired: AtomicBool,
+    page: String,
+}
+
+impl Account for Buyer {
+    fn is_signed_in(&self) -> bool {
+        self.signed_in.load(Ordering::SeqCst)
+    }
+
+    fn sign_in(&self) -> Result<bool, String> {
+        self.signed_in.store(true, Ordering::SeqCst);
+        Ok(true)
+    }
+
+    fn read(&self, url: &str) -> Result<Fetched, FetchError> {
+        if self.expired.load(Ordering::SeqCst) {
+            return Err(FetchError::Status { code: 302, retry_after: None });
+        }
+        let page = if url.ends_with("/library?page=1") { self.page.as_str() } else { "" };
+        Ok(Fetched { bytes: page.as_bytes().to_vec(), mime: "text/html".into() })
+    }
+
+    fn sign_out(&self) {
+        self.signed_in.store(false, Ordering::SeqCst);
+    }
+}
+
+#[gpui_kit::test]
+fn reading_the_purchases_links_an_item_even_when_the_daily_requests_are_used_up(cx: &mut TestAppContext) {
+    let (Fixture { mut library, dir }, _assets) = fixtures::licensed();
+    let day = (SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() / 86_400).to_string();
+    library.spend_lookups(&day, DAILY_REQUESTS).unwrap();
+    let site = fixtures::booth_site("Another name", "Hair_v1.2.unitypackage");
+    let fetch = move |url: &str, _: bool| match site.iter().find(|(known, _)| known == url) {
+        Some((_, bytes)) => Ok(Fetched { bytes: bytes.clone(), mime: "image/jpeg".into() }),
+        None if url.contains("/search/") => Ok(Fetched { bytes: Vec::new(), mime: "text/html".into() }),
+        None => Err(FetchError::Status { code: 404, retry_after: None }),
+    };
+    let page = format!(
+        r#"<img class="l-library-item-thumbnail" /><a href="https://booth.pm/ja/items/{}"></a><div class="text-14">Hair_v1.2.unitypackage</div>"#,
+        fixtures::BOOTH_ID
+    );
+    let buyer = Arc::new(Buyer { signed_in: AtomicBool::new(false), expired: AtomicBool::new(false), page });
+    let access = BoothAccess {
+        fetch: Arc::new(fetch),
+        account: Some(buyer.clone()),
+        start: Duration::ZERO,
+        floor: Duration::ZERO,
+        pictures: Duration::ZERO,
+    };
+    let (window, view) = open(cx, |window, cx| cx.new(|cx| Shell::new(Ok(library), Some(access), window, cx)));
+    let linked = |cx: &mut TestAppContext| {
+        view.read_with(cx, |shell, cx| {
+            let library = shell.store.read(cx).snapshot().unwrap();
+            library.booth_id(library.items()[0].id)
+        })
+    };
+    let note = |cx: &mut TestAppContext| view.read_with(cx, |shell, cx| shell.store.read(cx).sync_note().cloned());
+    click(window, "nav-settings", cx);
+    assert_eq!(linked(cx), None);
+    assert!(!exists(window, "sign-out-booth", cx));
+
+    click(window, "sync-purchases", cx);
+
+    assert_eq!(note(cx), Some(SyncNote::Done { products: 1, matched: 1 }));
+    assert_eq!(linked(cx), Some(fixtures::BOOTH_ID));
+    assert!(exists(window, "sign-out-booth", cx));
+    assert_eq!(Library::open(dir.path()).unwrap().lookups_spent_today(&day).unwrap(), DAILY_REQUESTS);
+
+    buyer.expired.store(true, Ordering::SeqCst);
+    click(window, "sync-purchases", cx);
+    assert_eq!(note(cx), Some(SyncNote::Expired));
+    assert!(!exists(window, "sign-out-booth", cx) && !buyer.is_signed_in());
+
+    buyer.expired.store(false, Ordering::SeqCst);
+    click(window, "sync-purchases", cx);
+    click(window, "sign-out-booth", cx);
+    assert!(!exists(window, "sign-out-booth", cx) && !buyer.is_signed_in());
+    assert_eq!(linked(cx), Some(fixtures::BOOTH_ID));
 }

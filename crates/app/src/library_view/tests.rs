@@ -913,7 +913,7 @@ fn open_with_fetch(
 
     use crate::library_store::BoothAccess;
 
-    let access = BoothAccess { fetch: Arc::new(fetch), start: Duration::ZERO, floor: Duration::ZERO, pictures: Duration::ZERO };
+    let access = BoothAccess { fetch: Arc::new(fetch), account: None, start: Duration::ZERO, floor: Duration::ZERO, pictures: Duration::ZERO };
     open(cx, |window, cx| {
         let store = cx.new(|cx| {
             let mut store = LibraryStore::new(Ok(library), cx);
@@ -1549,6 +1549,7 @@ fn with_automatic_lookups_off_only_the_item_the_user_asks_for_goes_to_booth(cx: 
     };
     let access = crate::library_store::BoothAccess {
         fetch: std::sync::Arc::new(fetch),
+        account: None,
         start: std::time::Duration::ZERO,
         floor: std::time::Duration::ZERO,
         pictures: std::time::Duration::ZERO,

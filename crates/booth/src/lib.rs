@@ -154,6 +154,30 @@ pub fn parse_search(html: &str) -> Vec<Card> {
         .collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Purchase {
+    pub id: u64,
+    pub files: Vec<String>,
+}
+
+static ITEM_LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"/items/(\d+)""#).unwrap());
+static FILE_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"<div class="text-14">([^<]*)</div>"#).unwrap());
+
+pub fn parse_purchases(html: &str) -> Vec<Purchase> {
+    html.split("l-library-item-thumbnail")
+        .skip(1)
+        .filter_map(|product| {
+            let id = ITEM_LINK.captures(product)?[1].parse().ok()?;
+            let files = FILE_NAME.captures_iter(product).map(|file| unescape(file[1].trim())).collect();
+            Some(Purchase { id, files })
+        })
+        .collect()
+}
+
+pub fn has_page(html: &str, page: usize) -> bool {
+    html.contains(&format!("page={page}\""))
+}
+
 fn unescape(text: &str) -> String {
     text.replace("&quot;", "\"")
         .replace("&#39;", "'")
@@ -190,12 +214,26 @@ static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
         .into()
 });
 
+pub const ACCOUNTS: &str = "https://accounts.booth.pm/";
+
+pub fn get_signed_in(url: &str, session: &str) -> Result<Fetched, FetchError> {
+    if !url.starts_with(ACCOUNTS) {
+        return Err(FetchError::Network("the session is only for the account pages".to_owned()));
+    }
+    let request = AGENT.get(url).config().max_redirects(0).build();
+    read(request.header("User-Agent", USER_AGENT).header("Cookie", session).call())
+}
+
 pub fn get(url: &str, referer: bool) -> Result<Fetched, FetchError> {
     let mut request = AGENT.get(url).header("User-Agent", USER_AGENT);
     if referer {
         request = request.header("Referer", "https://booth.pm/");
     }
-    let mut response = request.call().map_err(|error| FetchError::Network(error.to_string()))?;
+    read(request.call())
+}
+
+fn read(reply: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Fetched, FetchError> {
+    let mut response = reply.map_err(|error| FetchError::Network(error.to_string()))?;
     let code = response.status().as_u16();
     if code != 200 {
         let retry_after = response

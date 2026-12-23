@@ -1979,3 +1979,57 @@ disk.empty:
   zh-TW: 這個目錄是空的
   ja: このフォルダーは空です
   ko: 이 폴더는 비어 있습니다
+purchases.sign_in:
+  en: "Sign in and read purchases"
+  zh-CN: "登录并读取购买记录"
+  zh-TW: "登入並讀取購買紀錄"
+  ja: "ログインして購入履歴を読み込む"
+  ko: "로그인하고 구매 내역 읽기"
+purchases.sync:
+  en: "Read purchases again"
+  zh-CN: "重新读取购买记录"
+  zh-TW: "重新讀取購買紀錄"
+  ja: "購入履歴を読み込み直す"
+  ko: "구매 내역 다시 읽기"
+purchases.sign_out:
+  en: "Sign out"
+  zh-CN: "退出登录"
+  zh-TW: "登出"
+  ja: "ログアウト"
+  ko: "로그아웃"
+purchases.about:
+  en: "Uses the file names in your BOOTH purchases to find the right products. Your purchases are only read when you click. You sign in on BOOTH's own page and Snowcase never sees the password. BOOTH's terms do not explicitly allow this."
+  zh-CN: "用 BOOTH 购买记录里的文件名找到对应的商品。只在你点的时候读取；在 BOOTH 官方页面登录，Snowcase 看不到密码。BOOTH 的条款没有明确允许这样做。"
+  zh-TW: "用 BOOTH 購買紀錄裡的檔案名稱找到對應的商品。只在你點的時候讀取；在 BOOTH 官方頁面登入，Snowcase 看不到密碼。BOOTH 的條款沒有明確允許這樣做。"
+  ja: "BOOTH の購入履歴にあるファイル名から商品を特定します。読み込むのはボタンを押したときだけです。ログインは BOOTH の公式ページで行い、パスワードを Snowcase が見ることはありません。BOOTH の規約で明示的に認められているわけではありません。"
+  ko: "BOOTH 구매 내역의 파일 이름으로 상품을 찾습니다. 버튼을 누를 때만 읽습니다. 로그인은 BOOTH 공식 페이지에서 하며 Snowcase는 비밀번호를 볼 수 없습니다. BOOTH 약관이 명시적으로 허용한 방식은 아닙니다."
+purchases.reading:
+  en: "Reading page %{page}…"
+  zh-CN: "正在读取第 %{page} 页…"
+  zh-TW: "正在讀取第 %{page} 頁…"
+  ja: "%{page} ページ目を読み込み中…"
+  ko: "%{page}번째 페이지 읽는 중…"
+purchases.done:
+  en: "Read %{products} products, %{matched} unlinked items match and will be looked up first"
+  zh-CN: "读到 %{products} 件商品，有 %{matched} 个还没关联的对上了，会最先关联"
+  zh-TW: "讀到 %{products} 件商品，有 %{matched} 個還沒關聯的對上了，會最先關聯"
+  ja: "%{products} 件の商品を読み込みました。未リンクの %{matched} 件が一致したので、優先してリンクします"
+  ko: "상품 %{products}개를 읽었습니다. 연결되지 않은 %{matched}개가 일치하여 먼저 연결합니다"
+purchases.expired:
+  en: "The sign-in has expired. Click again to sign in."
+  zh-CN: "登录已失效，请再点一次重新登录"
+  zh-TW: "登入已失效，請再點一次重新登入"
+  ja: "ログインの有効期限が切れました。もう一度押してログインしてください"
+  ko: "로그인이 만료되었습니다. 다시 눌러 로그인하세요"
+purchases.refused:
+  en: "BOOTH refused the request. Try again tomorrow."
+  zh-CN: "BOOTH 拒绝了请求，请明天再试"
+  zh-TW: "BOOTH 拒絕了請求，請明天再試"
+  ja: "BOOTH に拒否されました。明日もう一度お試しください"
+  ko: "BOOTH가 요청을 거부했습니다. 내일 다시 시도하세요"
+purchases.failed:
+  en: "Could not read the purchases: %{error}"
+  zh-CN: "没能读取购买记录：%{error}"
+  zh-TW: "沒能讀取購買紀錄：%{error}"
+  ja: "購入履歴を読み込めませんでした：%{error}"
+  ko: "구매 내역을 읽지 못했습니다: %{error}"

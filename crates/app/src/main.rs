@@ -2,6 +2,10 @@
 
 rust_i18n::i18n!("locales", fallback = "en");
 
+#[cfg(windows)]
+mod booth_login;
+#[cfg(windows)]
+mod credentials;
 mod i18n;
 mod library_store;
 mod library_view;
@@ -16,6 +20,15 @@ use crate::library_store::BoothAccess;
 use crate::shell::Shell;
 
 fn main() {
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some(booth_login::ARGUMENT) {
+        let data = std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+        if let Err(error) = booth_login::show("Snowcase: BOOTH".into(), booth_login::HOME, &data.join("Snowcase").join("booth-login")) {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     let library_dir = if smoke {
         std::env::temp_dir().join("snowcase-smoke")

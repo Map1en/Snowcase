@@ -44,6 +44,13 @@ diesel::table! {
 }
 
 diesel::table! {
+    purchase (booth_id, file) {
+        booth_id -> BigInt,
+        file -> Text,
+    }
+}
+
+diesel::table! {
     shortcut (fingerprint, member) {
         fingerprint -> Text,
         member -> Text,
@@ -208,6 +215,11 @@ impl Cache {
                  member TEXT NOT NULL,
                  booth_id BIGINT,
                  PRIMARY KEY (fingerprint, member)
+             );
+             CREATE TABLE IF NOT EXISTS purchase (
+                 booth_id BIGINT NOT NULL,
+                 file TEXT NOT NULL,
+                 PRIMARY KEY (booth_id, file)
              );
              CREATE TABLE IF NOT EXISTS picture (
                  fingerprint TEXT NOT NULL,
@@ -383,6 +395,23 @@ impl Cache {
             .into_iter()
             .map(|(fingerprint, member, booth_id)| ScannedShortcut { key: PackageKey { fingerprint, member }, booth_id })
             .collect())
+    }
+
+    pub fn replace_purchases(&mut self, files: &[(i64, String)]) -> Result<()> {
+        self.conn.transaction(|conn| {
+            diesel::delete(purchase::table).execute(conn)?;
+            for (booth_id, file) in files {
+                diesel::replace_into(purchase::table)
+                    .values((purchase::booth_id.eq(booth_id), purchase::file.eq(file)))
+                    .execute(conn)?;
+            }
+            Ok::<_, diesel::result::Error>(())
+        })?;
+        Ok(())
+    }
+
+    pub fn load_purchases(&mut self) -> Result<Vec<(i64, String)>> {
+        Ok(purchase::table.order((purchase::booth_id, purchase::file)).load(&mut self.conn)?)
     }
 
     pub fn save_pictures(&mut self, scanned: &[ScannedPicture]) -> Result<()> {

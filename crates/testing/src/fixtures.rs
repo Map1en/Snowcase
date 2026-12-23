@@ -260,7 +260,7 @@ fn pick(rng: &mut StdRng, len: usize) -> usize {
 #[cfg(test)]
 mod tests;
 
-const BOOTH_ID: u64 = 42;
+pub const BOOTH_ID: u64 = 42;
 const BOOTH_PICTURE: &str = "https://booth.pximg.net/u/i/42/cover_base_resized.jpg";
 const SECOND_PICTURE: &str = "https://booth.pximg.net/u/i/42/second_base_resized.jpg";
 const THIRD_PICTURE: &str = "https://booth.pximg.net/u/i/42/third_base_resized.jpg";

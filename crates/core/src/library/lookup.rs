@@ -1,11 +1,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use snowcase_store::{ItemId, LinkedBy, StoreError, StoreKind, StoredLookup};
+use snowcase_booth::Purchase;
+use snowcase_store::{Item, ItemId, LinkedBy, StoreError, StoreKind, StoredLookup};
 
 use super::{Library, StorePage};
+use crate::lookup::{Lookup, LookupResult, LookupState, Purchases, RULES, Status, query_of};
 use crate::snapshot::Snapshot;
-use crate::lookup::{Lookup, LookupResult, LookupState, RULES, Status, query_of};
 
 pub(super) fn restore(stored: StoredLookup) -> Option<(ItemId, LookupState)> {
     let status = Status::parse(&stored.status)?;
@@ -17,8 +18,20 @@ pub(super) fn restore(stored: StoredLookup) -> Option<(ItemId, LookupState)> {
     Some((ItemId(stored.item_id), LookupState { title: stored.title, rules: stored.rules, status, candidates }))
 }
 
+pub(super) fn purchases_of(files: Vec<(i64, String)>) -> Purchases {
+    Purchases::new(files.into_iter().filter_map(|(id, file)| Some((u64::try_from(id).ok()?, file))))
+}
+
 impl Snapshot {
+    pub fn pending_lookup(&self, id: ItemId) -> Option<Lookup> {
+        self.lookups_of(self.item(id)).pop()
+    }
+
     pub fn pending_lookups(&self) -> Vec<Lookup> {
+        self.lookups_of(self.items().iter().rev())
+    }
+
+    fn lookups_of<'a>(&'a self, items: impl IntoIterator<Item = &'a Item>) -> Vec<Lookup> {
         let decided: HashSet<ItemId> = self
             .catalog
             .sources
@@ -31,13 +44,22 @@ impl Snapshot {
             .iter()
             .filter_map(|(key, booth_id)| Some((key.fingerprint.as_str(), (*booth_id)?)))
             .collect();
-        self.items()
-            .iter()
-            .rev()
+        items
+            .into_iter()
             .filter(|item| !decided.contains(&item.id))
             .filter_map(|item| {
                 let files = self.item_files(item.id);
-                let hint = files.iter().find_map(|file| hints.get(self.fingerprint(file.blob_id)?).copied());
+                let names: Vec<String> = files
+                    .iter()
+                    .flat_map(|file| {
+                        [Some(&file.file_name), file.display_name.as_ref(), file.extracted_from_path.as_ref()]
+                    })
+                    .flatten()
+                    .cloned()
+                    .collect();
+                let purchase = self.purchases.product_of(&names);
+                let hint = purchase
+                    .or_else(|| files.iter().find_map(|file| hints.get(self.fingerprint(file.blob_id)?).copied()));
                 let folder = self.package_roots(item.id).into_iter().min().and_then(|root| root.split('/').nth(2));
                 let mut queries: Vec<String> = [Some(item.title.as_str()), folder].into_iter().flatten().filter_map(query_of).collect();
                 queries.dedup();
@@ -50,7 +72,8 @@ impl Snapshot {
                     queries,
                     shop: self.facts(item.id).and_then(|facts| facts.shop.clone()),
                     hint,
-                    files: Vec::new(),
+                    purchased: purchase.is_some(),
+                    files: names,
                     others: Vec::new(),
                 };
                 if let Some(state) = self.lookups.get(&item.id) {
@@ -66,14 +89,6 @@ impl Snapshot {
                         lookup.others = state.candidates.clone();
                     }
                 }
-                lookup.files = files
-                    .iter()
-                    .flat_map(|file| {
-                        [Some(&file.file_name), file.display_name.as_ref(), file.extracted_from_path.as_ref()]
-                    })
-                    .flatten()
-                    .cloned()
-                    .collect();
                 Some(lookup)
             })
             .collect()
@@ -118,6 +133,18 @@ impl Library {
         self.cache.forget_lookup(id.0)?;
         Arc::make_mut(&mut Arc::make_mut(&mut self.snapshot).lookups).remove(&id);
         self.refresh_items(&[id])
+    }
+
+    pub fn set_purchases(&mut self, purchases: &[Purchase]) -> Result<Vec<ItemId>, StoreError> {
+        let files: Vec<(i64, String)> = purchases
+            .iter()
+            .filter_map(|purchase| Some((i64::try_from(purchase.id).ok()?, &purchase.files)))
+            .flat_map(|(id, files)| files.iter().map(move |file| (id, file.clone())))
+            .collect();
+        self.cache.replace_purchases(&files)?;
+        Arc::make_mut(&mut self.snapshot).purchases = Arc::new(purchases_of(files));
+        let pending = self.snapshot.pending_lookups().into_iter();
+        Ok(pending.filter(|lookup| lookup.purchased).map(|lookup| lookup.item_id).collect())
     }
 
     pub fn lookups_spent_today(&mut self, day: &str) -> Result<i32, StoreError> {

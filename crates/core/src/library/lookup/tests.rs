@@ -261,3 +261,29 @@ fn the_other_candidates_are_compared_once_and_a_forgotten_lookup_starts_over() {
     library.forget_lookup(seashell).unwrap();
     assert_eq!(library.pending_lookups().len(), 1, "asking again overrides an earlier refusal");
 }
+
+#[test]
+fn a_purchase_with_the_same_file_name_says_which_product_an_item_is() {
+    let (data, _assets, mut library) =
+        library_with(&[("Shinano/Shinano.unitypackage", b"a"), ("Bobcut/Bob_v1.0.unitypackage", b"b"), ("Coat/Coat_v1.0.unitypackage", b"c"), ("Other/Other.unitypackage", b"d")]);
+    let purchase = |id, files: &[&str]| Purchase { id, files: files.iter().map(|file| (*file).to_owned()).collect() };
+    let hint = |library: &Library, title: &str| library.pending_lookup(id_of(library, title)).unwrap().hint;
+
+    let matched = library
+        .set_purchases(&[
+            purchase(1, &["Shinano.unitypackage"]),
+            purchase(2, &["Shinano_v1.02.unitypackage"]),
+            purchase(3, &["Bob_v2.0.unitypackage"]),
+            purchase(4, &["Coat_v2.0.unitypackage"]),
+            purchase(5, &["Coat_v3.0.unitypackage"]),
+        ])
+        .unwrap();
+
+    assert_eq!(matched.len(), 2);
+    drop(library);
+    let library = Library::open(data.path()).unwrap();
+    assert_eq!(hint(&library, "Shinano"), Some(1));
+    assert_eq!(hint(&library, "Bobcut"), Some(3));
+    assert_eq!(hint(&library, "Coat"), None);
+    assert_eq!(hint(&library, "Other"), None);
+}
