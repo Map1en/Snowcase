@@ -52,6 +52,25 @@ diesel::table! {
 }
 
 diesel::table! {
+    picture (fingerprint, member) {
+        fingerprint -> Text,
+        member -> Text,
+        thumb -> Nullable<Text>,
+    }
+}
+
+diesel::table! {
+    gallery (page, position) {
+        page -> BigInt,
+        position -> Integer,
+        url -> Text,
+        hash -> Nullable<Text>,
+        mime -> Nullable<Text>,
+        missing -> Bool,
+    }
+}
+
+diesel::table! {
     lookup (item_id) {
         item_id -> BigInt,
         title -> Text,
@@ -72,6 +91,20 @@ diesel::table! {
 pub struct ScannedShortcut {
     pub key: PackageKey,
     pub booth_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScannedPicture {
+    pub key: PackageKey,
+    pub thumb: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredPicture {
+    pub url: String,
+    pub hash: Option<String>,
+    pub mime: Option<String>,
+    pub missing: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,6 +192,21 @@ impl Cache {
                  booth_id BIGINT,
                  PRIMARY KEY (fingerprint, member)
              );
+             CREATE TABLE IF NOT EXISTS picture (
+                 fingerprint TEXT NOT NULL,
+                 member TEXT NOT NULL,
+                 thumb TEXT,
+                 PRIMARY KEY (fingerprint, member)
+             );
+             CREATE TABLE IF NOT EXISTS gallery (
+                 page BIGINT NOT NULL,
+                 position INTEGER NOT NULL,
+                 url TEXT NOT NULL,
+                 hash TEXT,
+                 mime TEXT,
+                 missing BOOLEAN NOT NULL,
+                 PRIMARY KEY (page, position)
+             );
              CREATE TABLE IF NOT EXISTS lookup (
                  item_id BIGINT PRIMARY KEY NOT NULL,
                  title TEXT NOT NULL,
@@ -220,9 +268,34 @@ impl Cache {
         Ok(())
     }
 
-    pub fn forget_packages(&mut self) -> Result<()> {
-        diesel::delete(package::table).execute(&mut self.conn)?;
-        diesel::delete(package_asset::table).execute(&mut self.conn)?;
+    pub fn save_gallery(&mut self, page: i64, pictures: &[StoredPicture]) -> Result<()> {
+        self.conn.transaction(|conn| {
+            diesel::delete(gallery::table.filter(gallery::page.eq(page))).execute(conn)?;
+            for (position, picture) in (0i32..).zip(pictures) {
+                diesel::insert_into(gallery::table)
+                    .values((
+                        gallery::page.eq(page),
+                        gallery::position.eq(position),
+                        gallery::url.eq(&picture.url),
+                        gallery::hash.eq(&picture.hash),
+                        gallery::mime.eq(&picture.mime),
+                        gallery::missing.eq(picture.missing),
+                    ))
+                    .execute(conn)?;
+            }
+            Ok::<_, diesel::result::Error>(())
+        })?;
+        Ok(())
+    }
+
+    pub fn load_gallery(&mut self) -> Result<Vec<(i64, StoredPicture)>> {
+        let rows: Vec<(i64, i32, String, Option<String>, Option<String>, bool)> =
+            gallery::table.order((gallery::page, gallery::position)).load(&mut self.conn)?;
+        Ok(rows.into_iter().map(|(page, _, url, hash, mime, missing)| (page, StoredPicture { url, hash, mime, missing })).collect())
+    }
+
+    pub fn forget_gallery(&mut self) -> Result<()> {
+        diesel::delete(gallery::table).execute(&mut self.conn)?;
         Ok(())
     }
 
@@ -286,6 +359,31 @@ impl Cache {
         Ok(rows
             .into_iter()
             .map(|(fingerprint, member, booth_id)| ScannedShortcut { key: PackageKey { fingerprint, member }, booth_id })
+            .collect())
+    }
+
+    pub fn save_pictures(&mut self, scanned: &[ScannedPicture]) -> Result<()> {
+        self.conn.transaction(|conn| {
+            for scan in scanned {
+                diesel::replace_into(picture::table)
+                    .values((
+                        picture::fingerprint.eq(&scan.key.fingerprint),
+                        picture::member.eq(&scan.key.member),
+                        picture::thumb.eq(&scan.thumb),
+                    ))
+                    .execute(conn)?;
+            }
+            Ok::<_, diesel::result::Error>(())
+        })?;
+        Ok(())
+    }
+
+    pub fn load_pictures(&mut self) -> Result<Vec<ScannedPicture>> {
+        let rows: Vec<(String, String, Option<String>)> =
+            picture::table.order((picture::fingerprint, picture::member)).load(&mut self.conn)?;
+        Ok(rows
+            .into_iter()
+            .map(|(fingerprint, member, thumb)| ScannedPicture { key: PackageKey { fingerprint, member }, thumb })
             .collect())
     }
 

@@ -16,11 +16,12 @@ pub struct StorePage {
     pub name: String,
     pub shop: String,
     pub url: String,
+    pub images: Vec<String>,
 }
 
-impl From<&BoothItem> for StorePage {
-    fn from(item: &BoothItem) -> Self {
-        Self { external_id: item.id.to_string(), name: item.name.clone(), shop: item.shop.clone(), url: item.url.clone() }
+impl StorePage {
+    pub fn new(item: &BoothItem, images: &[String]) -> Self {
+        Self { external_id: item.id.to_string(), name: item.name.clone(), shop: item.shop.clone(), url: item.url.clone(), images: images.to_vec() }
     }
 }
 
@@ -195,17 +196,7 @@ impl Library {
 
     pub fn unlink_booth(&mut self, id: ItemId) -> Result<(), StoreError> {
         let unused = self.store.decline_store_source(id, StoreKind::Booth)?;
-        if !unused.is_empty() {
-            let media = self.store.load_media()?;
-            Arc::make_mut(&mut self.snapshot).catalog.media = media;
-        }
-        self.refresh_items(&[id])?;
-        for media in unused {
-            if media.hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                std::fs::remove_file(media_path(&self.snapshot.media_dir, &media.hash, &media.mime)).ok();
-            }
-        }
-        Ok(())
+        self.pictures_changed(&[id], &unused)
     }
 
     pub(crate) fn link_store(
@@ -216,24 +207,26 @@ impl Library {
         small: Option<&Picture>,
         linked_by: LinkedBy,
     ) -> Result<(), StoreError> {
-        let keep_cover = linked_by == LinkedBy::Auto && self.item(id).is_some_and(|item| item.cover_media.is_some());
+        let shown = self.item(id).and_then(|item| item.cover_media.as_ref());
+        let chosen = shown.is_some_and(|cover| {
+            let images = &self.snapshot.catalog.images;
+            images.iter().any(|image| image.item_id == id && image.media_hash == *cover && image.origin == ImageOrigin::User)
+        });
+        let keep_cover = chosen || linked_by == LinkedBy::Auto && shown.is_some();
         let cover = cover.filter(|_| !keep_cover).map(|picture| self.save_picture(picture)).transpose()?;
         let small = small.filter(|_| cover.is_some()).map(|picture| self.save_picture(picture)).transpose()?;
-        self.store.transaction(|store| {
+        let replaced = self.store.transaction(|store| {
             store.set_store_source(id, StoreKind::Booth, &page.url, &page.external_id, &page.name, &page.shop, linked_by)?;
-            if let Some(cover) = &cover {
-                store.set_cover(id, cover, small.as_ref(), ImageOrigin::Store)?;
+            match &cover {
+                Some(cover) => store.set_cover(id, cover, small.as_ref(), ImageOrigin::Store),
+                None => Ok(Vec::new()),
             }
-            Ok(())
         })?;
-        if cover.is_some() {
-            let media = self.store.load_media()?;
-            Arc::make_mut(&mut self.snapshot).catalog.media = media;
-        }
-        Ok(())
+        self.pictures_changed(&[id], &replaced)?;
+        self.remember_gallery(id, &page.images)
     }
 
-    fn save_picture(&self, picture: &Picture) -> Result<Media, StoreError> {
+    pub(super) fn save_picture(&self, picture: &Picture) -> Result<Media, StoreError> {
         let hash = blake3::hash(&picture.bytes).to_hex().to_string();
         let path = media_path(&self.snapshot.media_dir, &hash, &picture.mime);
         write_once(&path, &picture.bytes)?;
@@ -248,18 +241,18 @@ impl Library {
 
     pub fn remove_root(&mut self, root: RootId) -> Result<(), StoreError> {
         let affected = self.items_in_root(root);
-        self.store.remove_root(root)?;
+        let unused = self.store.remove_root(root)?;
         let roots = self.store.load_roots()?;
         Arc::make_mut(&mut self.snapshot).catalog.roots = roots;
-        self.refresh_items(&affected)
+        self.pictures_changed(&affected, &unused)
     }
 
     pub fn merge_items(&mut self, into: ItemId, from: ItemId) -> Result<(), StoreError> {
         if into == from {
             return Ok(());
         }
-        self.store.merge_items(into, from)?;
-        self.refresh_items(&[into, from])
+        let unused = self.store.merge_items(into, from)?;
+        self.pictures_changed(&[into, from], &unused)
     }
 
     pub fn set_auto_facets(

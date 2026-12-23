@@ -5,8 +5,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use futures::channel::oneshot;
 use gpui_kit::*;
 use snowcase_booth::{self as booth, Card, FetchError, Fetched, Listing};
-use snowcase_core::ItemId;
-use snowcase_core::library::{Picture, StorePage};
+use snowcase_core::{ItemId, StoreError};
+use snowcase_core::library::{Library, Picture, StorePage};
 use snowcase_core::lookup::{DAILY_REQUESTS, Lookup, LookupResult, Next, RETRIES, Status, Throttle};
 
 use super::LibraryStore;
@@ -98,15 +98,50 @@ impl LibraryStore {
             let page = (access.fetch)(&booth::listing_url(booth_id), false).map_err(|error| error.to_string())?;
             let listing = booth::parse_listing(&String::from_utf8_lossy(&page.bytes))?;
             let (cover, small) = cover_pictures(&access.fetch, &listing.images)?;
-            Ok::<_, String>((listing.item, cover, small))
+            Ok::<_, String>((StorePage::new(&listing.item, &listing.images), cover, small))
         });
         cx.spawn(async move |this, cx| {
-            let (item, cover, small) = fetched.await?;
-            let page = StorePage::from(&item);
+            let (page, cover, small) = fetched.await?;
             let written = this
                 .update(cx, |this, cx| {
                     this.change(cx, move |library| library.link_booth(id, &page, cover.as_ref(), small.as_ref()))
                 })
+                .map_err(|error| error.to_string())?;
+            written.await.ok_or_else(|| "the library could not be written".to_owned())
+        })
+    }
+
+    pub fn list_gallery(&mut self, id: ItemId, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let page = self.snapshot().and_then(|library| library.booth_id(id));
+        let (Some(access), Some(page)) = (self.lookups.access.clone(), page) else {
+            return Task::ready(Err("BOOTH is not available".to_owned()));
+        };
+        let fetched = cx.background_spawn(async move {
+            let page = (access.fetch)(&booth::listing_url(page), false).map_err(|error| error.to_string())?;
+            Ok::<_, String>(booth::parse_listing(&String::from_utf8_lossy(&page.bytes))?.images)
+        });
+        self.write_fetched(fetched, move |library, urls| library.remember_gallery(id, &urls), cx)
+    }
+
+    pub fn fetch_gallery_picture(&mut self, id: ItemId, url: String, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let Some(access) = self.lookups.access.clone() else {
+            return Task::ready(Err("BOOTH is not available".to_owned()));
+        };
+        let target = url.clone();
+        let fetched = cx.background_spawn(async move { fetch_picture(&access.fetch, &target) });
+        self.write_fetched(fetched, move |library, picture| library.gallery_fetched(id, &url, picture.as_ref()), cx)
+    }
+
+    fn write_fetched<T: Send + 'static>(
+        &mut self,
+        fetched: Task<Result<T, String>>,
+        write: impl FnOnce(&mut Library, T) -> Result<(), StoreError> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), String>> {
+        cx.spawn(async move |this, cx| {
+            let fetched = fetched.await?;
+            let written = this
+                .update(cx, |this, cx| this.change(cx, move |library| write(library, fetched)))
                 .map_err(|error| error.to_string())?;
             written.await.ok_or_else(|| "the library could not be written".to_owned())
         })
@@ -292,26 +327,27 @@ async fn request(session: &mut Session, url: String, cx: &mut AsyncApp) -> Resul
     Err(Failure::Skip(Status::Failed))
 }
 
-fn cover_pictures(fetch: &Fetch, images: &[String]) -> Result<(Option<Picture>, Option<Picture>), String> {
-    let picture = |url: &str| {
-        let fetched = match fetch(url, false) {
-            Err(FetchError::Status { code: 403, .. }) => fetch(url, true),
-            other => other,
-        };
-        match fetched {
-            Ok(Fetched { bytes, mime }) => {
-                let mime = if mime.starts_with("image/") { mime } else { "image/jpeg".to_owned() };
-                Ok(Some(Picture { bytes, mime }))
-            }
-            Err(FetchError::Status { .. }) => Ok(None),
-            Err(FetchError::Network(error)) => Err(error),
-        }
+fn fetch_picture(fetch: &Fetch, url: &str) -> Result<Option<Picture>, String> {
+    let fetched = match fetch(url, false) {
+        Err(FetchError::Status { code: 403, .. }) => fetch(url, true),
+        other => other,
     };
+    match fetched {
+        Ok(Fetched { bytes, mime }) => {
+            let mime = if mime.starts_with("image/") { mime } else { "image/jpeg".to_owned() };
+            Ok(Some(Picture { bytes, mime }))
+        }
+        Err(FetchError::Status { .. }) => Ok(None),
+        Err(FetchError::Network(error)) => Err(error),
+    }
+}
+
+fn cover_pictures(fetch: &Fetch, images: &[String]) -> Result<(Option<Picture>, Option<Picture>), String> {
     let Some((url, small_url)) = images.first().and_then(|url| Some((url, booth::small_image_url(url)?))) else {
         return Ok((None, None));
     };
-    let cover = picture(url)?;
-    let small = if cover.is_some() { picture(&small_url)? } else { None };
+    let cover = fetch_picture(fetch, url)?;
+    let small = if cover.is_some() { fetch_picture(fetch, &small_url)? } else { None };
     Ok((cover, small))
 }
 

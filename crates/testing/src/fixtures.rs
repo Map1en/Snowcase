@@ -254,6 +254,14 @@ mod tests;
 
 const BOOTH_ID: u64 = 42;
 const BOOTH_PICTURE: &str = "https://booth.pximg.net/u/i/42/cover_base_resized.jpg";
+const SECOND_PICTURE: &str = "https://booth.pximg.net/u/i/42/second_base_resized.jpg";
+const THIRD_PICTURE: &str = "https://booth.pximg.net/u/i/42/third_base_resized.jpg";
+
+pub const PNG: &[u8] = &[
+    0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 0x90,
+    0x77, 0x53, 0xde, 0, 0, 0, 12, b'I', b'D', b'A', b'T', 8, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0, 0, 3, 1, 1, 0, 0x18, 0xdd, 0x8d,
+    0xb0, 0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82,
+];
 
 pub fn booth_site(query: &str, download: &str) -> Vec<(String, Vec<u8>)> {
     let search = format!(
@@ -262,7 +270,7 @@ pub fn booth_site(query: &str, download: &str) -> Vec<(String, Vec<u8>)> {
     let listing = format!(
         r#"{{"id": {BOOTH_ID}, "name": "{query} (BOOTH)", "url": "https://shop.booth.pm/items/{BOOTH_ID}",
             "shop": {{"name": "Booth Shop", "subdomain": "shop"}},
-            "images": [{{"original": "{BOOTH_PICTURE}"}}],
+            "images": [{{"original": "{BOOTH_PICTURE}"}}, {{"original": "{SECOND_PICTURE}"}}, {{"original": "{THIRD_PICTURE}"}}],
             "variations": [{{"downloadables": [{{"name": "{download}"}}]}}]}}"#
     );
     vec![
@@ -270,5 +278,7 @@ pub fn booth_site(query: &str, download: &str) -> Vec<(String, Vec<u8>)> {
         (snowcase_booth::listing_url(BOOTH_ID), listing.into_bytes()),
         (BOOTH_PICTURE.to_owned(), b"large picture".to_vec()),
         (snowcase_booth::small_image_url(BOOTH_PICTURE).unwrap(), b"small picture".to_vec()),
+        (SECOND_PICTURE.to_owned(), PNG.to_vec()),
+        (THIRD_PICTURE.to_owned(), [PNG, b"third"].concat()),
     ]
 }

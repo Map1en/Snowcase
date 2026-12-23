@@ -34,3 +34,22 @@ fn choosing_a_language_in_settings_switches_it_immediately(cx: &mut TestAppConte
     assert_eq!(cx.update(|cx| i18n::locale(cx)), "zh-TW");
     assert!(exists(window, "settings", cx));
 }
+
+#[gpui_kit::test]
+fn clearing_the_cache_asks_first_and_empties_it(cx: &mut TestAppContext) {
+    let Fixture { library, dir } = fixtures::empty();
+    let cached = dir.path().join("thumbs").join("ab");
+    std::fs::create_dir_all(&cached).unwrap();
+    std::fs::write(cached.join("abcd.png"), [0; 2048]).unwrap();
+    let (window, view) = open(cx, |window, cx| cx.new(|cx| Shell::new(Ok(library), None, window, cx)));
+    click(window, "nav-settings", cx);
+    view.read_with(cx, |shell, _| assert_eq!(shell.cache_size, Some(2048)));
+
+    click(window, "clear-cache", cx);
+    cx.simulate_prompt_answer("Cancel");
+    assert!(exists(window, "settings", cx) && cached.exists());
+    click(window, "clear-cache", cx);
+    cx.simulate_prompt_answer("Clear cache");
+    assert!(exists(window, "settings", cx) && !cached.exists());
+    view.read_with(cx, |shell, _| assert_eq!(shell.cache_size, Some(0)));
+}

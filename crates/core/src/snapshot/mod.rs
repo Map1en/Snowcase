@@ -15,6 +15,7 @@ mod hints;
 mod index;
 mod licenses;
 mod packages;
+mod pictures;
 mod query;
 mod tags;
 
@@ -25,6 +26,7 @@ pub use hints::Hints;
 pub use licenses::{ItemLicense, LicenseCondition, LicenseMarks, Tone};
 pub(crate) use licenses::{Licenses, record};
 pub use packages::PackageSummary;
+pub use pictures::{GalleryPicture, ItemPicture, PictureSource};
 pub use query::{Filter, Hit, Part, Scope, SortKey};
 pub use tags::TagUse;
 
@@ -86,12 +88,15 @@ pub struct Snapshot {
     pub(crate) catalog: Catalog,
     pub(crate) facts: HashMap<ItemId, ItemFacts>,
     pub(crate) packages: Arc<HashMap<PackageKey, Arc<PackageSummary>>>,
+    pub(crate) pictures: Arc<HashMap<PackageKey, Option<String>>>,
     pub(crate) licenses: Arc<licenses::Licenses>,
     pub(crate) lookups: Arc<HashMap<ItemId, LookupState>>,
     pub(crate) shortcuts: Arc<HashMap<PackageKey, Option<u64>>>,
     pub(crate) conditions: Arc<Vec<Condition>>,
     pub(crate) media_dir: PathBuf,
     pub(crate) thumbs_dir: PathBuf,
+    pub(crate) gallery_dir: PathBuf,
+    pub(crate) gallery: Arc<HashMap<u64, Vec<GalleryPicture>>>,
     index: index::Index,
 }
 
@@ -102,12 +107,15 @@ impl Snapshot {
             catalog,
             facts,
             packages: Arc::default(),
+            pictures: Arc::default(),
             licenses: Arc::default(),
             lookups: Arc::default(),
             shortcuts: Arc::default(),
             conditions: Arc::default(),
             media_dir: PathBuf::new(),
             thumbs_dir: PathBuf::new(),
+            gallery_dir: PathBuf::new(),
+            gallery: Arc::default(),
             index: index::Index::default(),
         }
     }
@@ -156,6 +164,10 @@ impl Snapshot {
 
     pub fn cover_small_path(&self, id: ItemId) -> Option<PathBuf> {
         self.media_file(self.item(id)?.cover_small.as_deref()?)
+    }
+
+    pub fn found_cover_path(&self, id: ItemId) -> Option<PathBuf> {
+        self.index.covers.get(&id).map(|hash| self.preview_path(hash)).filter(|path| path.exists())
     }
 
     fn media_file(&self, hash: &str) -> Option<PathBuf> {

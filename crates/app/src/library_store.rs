@@ -86,6 +86,7 @@ impl LibraryStore {
                 let snapshot = library.snapshot();
                 let (jobs, mut queue) = mpsc::unbounded::<Job>();
                 let writer = cx.background_spawn(async move {
+                    library.check_thumbs();
                     while let Some(job) = queue.next().await {
                         job(&mut library);
                     }

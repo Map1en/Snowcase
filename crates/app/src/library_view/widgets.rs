@@ -89,8 +89,12 @@ pub(crate) fn initial_tile(library: &Snapshot, item: &Item, side: Pixels) -> Div
         .child(initials(&item.title).chars().next().map(String::from).unwrap_or_default())
 }
 
+fn small_cover(library: &Snapshot, id: ItemId) -> Option<std::path::PathBuf> {
+    library.cover_small_path(id).or_else(|| library.cover_path(id)).or_else(|| library.found_cover_path(id))
+}
+
 pub(crate) fn mini_cover(library: &Snapshot, item: &Item, side: Pixels, theme: &Theme) -> Div {
-    match library.cover_small_path(item.id).or_else(|| library.cover_path(item.id)) {
+    match small_cover(library, item.id) {
         Some(path) => div()
             .size(side)
             .flex_shrink_0()
@@ -115,8 +119,8 @@ pub(crate) fn cover(library: &Snapshot, id: ItemId, height: Pixels, theme: &Them
         .rounded_md()
         .overflow_hidden();
     let path = match height <= px(CARD_COVER_LIMIT) {
-        true => library.cover_small_path(id).or_else(|| library.cover_path(id)),
-        false => library.cover_path(id),
+        true => small_cover(library, id),
+        false => library.cover_path(id).or_else(|| library.found_cover_path(id)),
     };
     if let Some(path) = path {
         return frame.bg(theme.muted).child(img(path).size_full().object_fit(ObjectFit::Cover));

@@ -491,6 +491,96 @@ tags.delete_detail:
   zh-TW: "會從 %{count} 件商品和它們的檔案上去掉，商品不受影響。不能復原。"
   ja: "%{count} 件の商品とそのファイルから外れます。商品はそのままです。元に戻せません。"
   ko: "상품 %{count}개와 그 파일에서 제거됩니다. 상품은 그대로입니다. 되돌릴 수 없습니다."
+picture.none:
+  en: No pictures yet
+  zh-CN: 还没有图片
+  zh-TW: 還沒有圖片
+  ja: 画像はまだありません
+  ko: 아직 이미지가 없습니다
+picture.loading:
+  en: Loading…
+  zh-CN: 正在读取…
+  zh-TW: 正在讀取…
+  ja: 読み込み中…
+  ko: 불러오는 중…
+picture.missing:
+  en: This picture is not available
+  zh-CN: 这张图拿不到
+  zh-TW: 這張圖拿不到
+  ja: この画像は取得できません
+  ko: 이 이미지를 가져올 수 없습니다
+picture.yours:
+  en: Added by you
+  zh-CN: 自己加的
+  zh-TW: 自己加的
+  ja: 自分で追加
+  ko: 직접 추가
+picture.found:
+  en: Found in the files
+  zh-CN: 从文件里找到的
+  zh-TW: 從檔案裡找到的
+  ja: ファイル内の画像
+  ko: 파일에서 찾음
+picture.is_cover:
+  en: Cover
+  zh-CN: 当前封面
+  zh-TW: 目前封面
+  ja: カバー
+  ko: 커버
+picture.set_cover:
+  en: Use as cover
+  zh-CN: 设为封面
+  zh-TW: 設為封面
+  ja: カバーにする
+  ko: 커버로 설정
+picture.keep:
+  en: Keep
+  zh-CN: 保留
+  zh-TW: 保留
+  ja: 保存しておく
+  ko: 보관
+picture.keep_tip:
+  en: Stored with the library, so clearing the cache leaves it alone
+  zh-CN: 存进库里，清除缓存也不会删
+  zh-TW: 存進庫裡，清除快取也不會刪
+  ja: ライブラリに保存し、キャッシュを消しても残します
+  ko: 라이브러리에 저장되어 캐시를 지워도 남습니다
+picture.add:
+  en: Add pictures…
+  zh-CN: 添加图片…
+  zh-TW: 新增圖片…
+  ja: 画像を追加…
+  ko: 이미지 추가…
+picture.unreadable:
+  en: "%{count} could not be opened"
+  zh-CN: "有 %{count} 张打不开"
+  zh-TW: "有 %{count} 張打不開"
+  ja: "%{count} 枚は開けませんでした"
+  ko: "%{count}개는 열 수 없습니다"
+settings.cache:
+  en: Cache
+  zh-CN: 缓存
+  zh-TW: 快取
+  ja: キャッシュ
+  ko: 캐시
+settings.clear:
+  en: Clear cache
+  zh-CN: 清除缓存
+  zh-TW: 清除快取
+  ja: キャッシュを消す
+  ko: 캐시 지우기
+settings.clear_confirm:
+  en: Clear the cache?
+  zh-CN: 清除缓存吗？
+  zh-TW: 清除快取嗎？
+  ja: キャッシュを消しますか？
+  ko: 캐시를 지울까요?
+settings.clear_detail:
+  en: Covers, pictures you added and pictures you kept stay. Small previews are made again in the background by reading the packages again. BOOTH pictures are downloaded again when you look at them.
+  zh-CN: 封面、自己加的图和点过「保留」的图不动。小图会在后台重新生成，要把包重读一遍；BOOTH 图再看时重新下载。
+  zh-TW: 封面、自己加的圖和點過「保留」的圖不動。小圖會在背景重新產生，要把包重讀一遍；BOOTH 圖再看時重新下載。
+  ja: カバー、自分で追加した画像、保存した画像は残ります。小さな画像はパッケージを読み直して作り直し、BOOTH の画像は見るときに再ダウンロードします。
+  ko: 커버, 직접 추가한 이미지, 보관한 이미지는 그대로입니다. 작은 미리보기는 패키지를 다시 읽어 만들고, BOOTH 이미지는 볼 때 다시 내려받습니다.
 batch.all:
   en: Select all
   zh-CN: 全选这些

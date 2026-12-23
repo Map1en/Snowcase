@@ -15,7 +15,7 @@ use diesel::sql_types::{BigInt, Text};
 use diesel::sqlite::{Sqlite, SqliteConnection};
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 
-pub use cache::{Cache, PackageKey, ScannedLicense, ScannedPackage, ScannedShortcut, StoredLookup};
+pub use cache::{Cache, PackageKey, ScannedLicense, ScannedPackage, ScannedPicture, ScannedShortcut, StoredLookup, StoredPicture};
 pub use model::*;
 use schema::*;
 
@@ -360,74 +360,34 @@ impl Store {
             let from_store = item_image::table
                 .filter(item_image::item_id.eq(item_id))
                 .filter(item_image::origin.eq(ImageOrigin::Store));
-            let mut dropped: Vec<String> = from_store.select(item_image::media_hash).load(conn)?;
             diesel::delete(from_store).execute(conn)?;
-            let (cover, small): (Option<String>, Option<String>) =
-                item::table.find(item_id).select((item::cover_media, item::cover_small)).first(conn)?;
-            if cover.is_some_and(|cover| dropped.contains(&cover)) {
-                let next: Option<String> = item_image::table
-                    .filter(item_image::item_id.eq(item_id))
-                    .order(item_image::position)
-                    .select(item_image::media_hash)
-                    .first(conn)
-                    .optional()?;
-                diesel::update(item::table.find(item_id))
-                    .set((
-                        item::cover_media.eq(next),
-                        item::cover_small.eq(None::<String>),
-                        item::updated_at.eq(now_ms()),
-                    ))
-                    .execute(conn)?;
-                dropped.extend(small);
-            }
-
-            let mut unused = Vec::new();
-            for hash in dropped {
-                let covers: i64 = item::table
-                    .filter(item::cover_media.eq(&hash).or(item::cover_small.eq(&hash)))
-                    .count()
-                    .get_result(conn)?;
-                let images: i64 =
-                    item_image::table.filter(item_image::media_hash.eq(&hash)).count().get_result(conn)?;
-                if covers + images == 0 {
-                    unused.extend(
-                        diesel::delete(media::table.find(&hash))
-                            .returning(Media::as_returning())
-                            .get_result(conn)
-                            .optional()?,
-                    );
-                }
-            }
-            Ok(unused)
+            replace_lost_cover(conn, item_id)?;
+            Ok(sweep_media(conn)?)
         })
     }
 
-    pub fn set_cover(&mut self, item_id: ItemId, media: &Media, small: Option<&Media>, origin: ImageOrigin) -> Result<()> {
+    pub fn add_image(&mut self, item_id: ItemId, media: &Media, origin: ImageOrigin) -> Result<()> {
+        self.conn.transaction(|conn| {
+            insert_media(conn, media)?;
+            insert_image(conn, item_id, &media.hash, origin)?;
+            Ok(())
+        })
+    }
+
+    pub fn remove_image(&mut self, item_id: ItemId, hash: &str) -> Result<Vec<Media>> {
+        self.conn.transaction(|conn| {
+            diesel::delete(item_image::table.find((item_id, hash))).execute(conn)?;
+            replace_lost_cover(conn, item_id)?;
+            Ok(sweep_media(conn)?)
+        })
+    }
+
+    pub fn set_cover(&mut self, item_id: ItemId, media: &Media, small: Option<&Media>, origin: ImageOrigin) -> Result<Vec<Media>> {
         self.conn.transaction(|conn| {
             for media in std::iter::once(media).chain(small) {
-                diesel::insert_or_ignore_into(media::table)
-                    .values((
-                        media::hash.eq(&media.hash),
-                        media::mime.eq(&media.mime),
-                        media::width.eq(media.width),
-                        media::height.eq(media.height),
-                        media::bytes.eq(media.bytes),
-                    ))
-                    .execute(conn)?;
+                insert_media(conn, media)?;
             }
-            let position: i32 = item_image::table
-                .filter(item_image::item_id.eq(item_id))
-                .count()
-                .get_result::<i64>(conn)
-                .map(|count| count as i32)?;
-            diesel::insert_or_ignore_into(item_image::table)
-                .values((
-                    item_image::item_id.eq(item_id),
-                    item_image::media_hash.eq(&media.hash),
-                    item_image::position.eq(position),
-                    item_image::origin.eq(origin),
-                ))
-                .execute(conn)?;
+            insert_image(conn, item_id, &media.hash, origin)?;
             diesel::update(item::table.find(item_id))
                 .set((
                     item::cover_media.eq(&media.hash),
@@ -435,7 +395,7 @@ impl Store {
                     item::updated_at.eq(now_ms()),
                 ))
                 .execute(conn)?;
-            Ok(())
+            Ok(sweep_media(conn)?)
         })
     }
 
@@ -757,7 +717,7 @@ impl Store {
         Ok(())
     }
 
-    pub fn remove_root(&mut self, root: RootId) -> Result<()> {
+    pub fn remove_root(&mut self, root: RootId) -> Result<Vec<Media>> {
         const ONLY_HERE: &str = "SELECT blob_id FROM blob_location WHERE root_id = ?1
              EXCEPT SELECT blob_id FROM blob_location WHERE root_id IS NOT ?1";
         let steps = [
@@ -774,13 +734,12 @@ impl Store {
             for step in &steps {
                 diesel::sql_query(step).bind::<BigInt, _>(root.0).execute(conn)?;
             }
-            Ok::<_, diesel::result::Error>(())
-        })?;
-        Ok(())
+            Ok(sweep_media(conn)?)
+        })
     }
 
-    pub fn merge_items(&mut self, into: ItemId, from: ItemId) -> Result<()> {
-        const STEPS: [&str; 8] = [
+    pub fn merge_items(&mut self, into: ItemId, from: ItemId) -> Result<Vec<Media>> {
+        const STEPS: [&str; 10] = [
             "INSERT OR IGNORE INTO item_file
                  (item_id, blob_id, file_name, display_name, added_at, extracted_from_blob_id, extracted_from_path)
              SELECT ?1, blob_id, file_name, display_name, added_at, extracted_from_blob_id, extracted_from_path
@@ -795,6 +754,11 @@ impl Store {
             "UPDATE facet SET target_item_id = ?1 WHERE target_item_id = ?2",
             "UPDATE item SET note = note || CASE WHEN note = '' THEN '' ELSE char(10) END || (SELECT note FROM item WHERE id = ?2)
              WHERE id = ?1 AND ?1 <> ?2 AND (SELECT note FROM item WHERE id = ?2) <> ''",
+            "INSERT OR IGNORE INTO item_image (item_id, media_hash, position, origin)
+             SELECT ?1, media_hash, position + (SELECT IFNULL(MAX(position) + 1, 0) FROM item_image WHERE item_id = ?1), origin
+             FROM item_image WHERE item_id = ?2",
+            "UPDATE item SET (cover_media, cover_small) = (SELECT cover_media, cover_small FROM item WHERE id = ?2)
+             WHERE id = ?1 AND ?1 <> ?2 AND cover_media IS NULL",
             "DELETE FROM item WHERE id = ?2 AND ?1 <> ?2",
         ];
         self.conn.transaction(|conn| {
@@ -804,10 +768,57 @@ impl Store {
                     .bind::<BigInt, _>(from.0)
                     .execute(conn)?;
             }
-            Ok::<_, diesel::result::Error>(())
-        })?;
-        Ok(())
+            Ok(sweep_media(conn)?)
+        })
     }
+}
+
+fn insert_media(conn: &mut SqliteConnection, media: &Media) -> QueryResult<()> {
+    diesel::insert_or_ignore_into(media::table)
+        .values((
+            media::hash.eq(&media.hash),
+            media::mime.eq(&media.mime),
+            media::width.eq(media.width),
+            media::height.eq(media.height),
+            media::bytes.eq(media.bytes),
+        ))
+        .execute(conn)?;
+    Ok(())
+}
+
+fn insert_image(conn: &mut SqliteConnection, item_id: ItemId, hash: &str, origin: ImageOrigin) -> QueryResult<()> {
+    let last: Option<i32> =
+        item_image::table.filter(item_image::item_id.eq(item_id)).select(max(item_image::position)).first(conn)?;
+    diesel::insert_or_ignore_into(item_image::table)
+        .values((
+            item_image::item_id.eq(item_id),
+            item_image::media_hash.eq(hash),
+            item_image::position.eq(last.map_or(0, |last| last + 1)),
+            item_image::origin.eq(origin),
+        ))
+        .execute(conn)?;
+    Ok(())
+}
+
+fn replace_lost_cover(conn: &mut SqliteConnection, item_id: ItemId) -> QueryResult<()> {
+    let cover: Option<String> = item::table.find(item_id).select(item::cover_media).first(conn)?;
+    let images = item_image::table.filter(item_image::item_id.eq(item_id)).order(item_image::position).select(item_image::media_hash);
+    let left: Vec<String> = images.load(conn)?;
+    if cover.is_some_and(|cover| !left.contains(&cover)) {
+        diesel::update(item::table.find(item_id))
+            .set((item::cover_media.eq(left.first()), item::cover_small.eq(None::<String>), item::updated_at.eq(now_ms())))
+            .execute(conn)?;
+    }
+    Ok(())
+}
+
+fn sweep_media(conn: &mut SqliteConnection) -> QueryResult<Vec<Media>> {
+    let unused = diesel::dsl::sql::<diesel::sql_types::Bool>(
+        "hash NOT IN (SELECT cover_media FROM item WHERE cover_media IS NOT NULL
+             UNION SELECT cover_small FROM item WHERE cover_small IS NOT NULL
+             UNION SELECT media_hash FROM item_image)",
+    );
+    diesel::delete(media::table.filter(unused)).returning(Media::as_returning()).get_results(conn)
 }
 
 fn insert_blob(conn: &mut SqliteConnection, file: &FileImport) -> QueryResult<BlobId> {

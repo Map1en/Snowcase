@@ -53,7 +53,14 @@ impl LibraryView {
             .items_start()
             .gap_3()
             .child(
-                div().w(px(96.)).flex_shrink_0().child(cover(library, id, px(96.), theme)),
+                div()
+                    .id("detail-cover")
+                    .test_support()
+                    .w(px(96.))
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, window, cx| this.open_viewer(id, window, cx)))
+                    .child(cover(library, id, px(96.), theme)),
             )
             .child(
                 v_flex()

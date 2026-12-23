@@ -9,6 +9,7 @@ mod organize;
 mod status_bar;
 mod tag_manager;
 mod top_bar;
+mod viewer;
 mod widgets;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -28,6 +29,7 @@ use crate::i18n::{Locale, tr};
 use crate::library_store::{LibraryChanged, LibraryStore};
 use crate::utils::prefs;
 
+pub(crate) use widgets::format_size;
 pub(crate) use detail::{BoothStatus, TreeNode, answer_label, item_label};
 
 pub(crate) const RESCAN_AFTER: Duration = Duration::from_secs(60);
@@ -119,6 +121,8 @@ pub struct LibraryView {
     note_pause: Option<Task<()>>,
     all_tags: bool,
     tag_manager: Option<tag_manager::TagManager>,
+    viewer: Option<viewer::Viewer>,
+    viewer_focus: FocusHandle,
     tag_find: Entity<InputState>,
     tag_rename: Entity<InputState>,
     selects: Vec<(FilterField, Choices)>,
@@ -151,6 +155,7 @@ impl Render for LibraryView {
         v_flex()
             .id("library")
             .test_support()
+            .relative()
             .size_full()
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 this.add_paths(paths.paths().to_vec(), cx);
@@ -169,6 +174,7 @@ impl Render for LibraryView {
                     .children(detail),
             )
             .child(self.render_status(store, cx))
+            .children(self.viewer.as_ref().zip(library).map(|(viewer, library)| self.render_viewer(viewer, library, cx)))
     }
 }
 
@@ -198,6 +204,7 @@ impl LibraryView {
                 this.refresh_choices(window, cx);
                 this.refresh(cx);
                 this.refresh_tags(cx);
+                this.follow_viewer(cx);
                 this.show_note(window, cx);
                 this.leave_removed_root(cx);
                 this.refresh_disk(cx);
@@ -340,6 +347,8 @@ impl LibraryView {
             note_pause: None,
             all_tags: false,
             tag_manager: None,
+            viewer: None,
+            viewer_focus: cx.focus_handle(),
             tag_find,
             tag_rename,
             selects,
@@ -511,6 +520,7 @@ impl LibraryView {
         self.selected = self.selected.filter(|id| library.item(*id).is_some());
         self.part = self.part.take().filter(|part| library.has_node(&part.node));
         self.chosen.retain(|node| library.has_node(node));
+        self.viewer = self.viewer.take().filter(|viewer| library.item(viewer.item).is_some());
         let order = self.rows.clone();
         self.store.update(cx, |store, _| store.set_lookup_order(order));
         cx.notify();

@@ -606,6 +606,7 @@ fn a_linked_item_shows_its_booth_page_shop_and_cover(cx: &mut TestAppContext) {
         name: "Sample Outfit".into(),
         shop: "Sample Shop".into(),
         url: "https://shop.booth.pm/items/7".into(),
+        images: Vec::new(),
     };
     let picture = snowcase_core::library::Picture { bytes: b"not really a jpeg".to_vec(), mime: "image/jpeg".into() };
     library.link_booth(id, &booth, Some(&picture), None).unwrap();
@@ -660,6 +661,7 @@ fn items_without_a_booth_link_are_a_filter_and_link_from_one_line_in_the_detail(
         name: "Sample Outfit".into(),
         shop: "Sample Shop".into(),
         url: "https://shop.booth.pm/items/7".into(),
+        images: Vec::new(),
     };
     library.link_booth(id, &booth, None, None).unwrap();
     let (window, view) = open_library(library, cx);
@@ -1221,4 +1223,52 @@ fn the_tag_manager_renames_merges_close_tags_and_deletes(cx: &mut TestAppContext
     click(window, ("tag-name", 0usize), cx);
     assert!(!exists(window, ("tag-row", 0usize), cx));
     assert_eq!(count(window, "asset", cx), 2);
+}
+
+#[gpui_kit::test]
+fn the_cover_opens_every_picture_and_store_pictures_load_only_when_looked_at(cx: &mut TestAppContext) {
+    let (Fixture { library, dir }, _assets) = fixtures::licensed();
+    let (window, view) = open_with_booth(library, fixtures::booth_site("Hair", "Hair_v1.2.unitypackage"), cx);
+    click(window, ("asset", 0usize), cx);
+    assert!(!dir.path().join("gallery").exists());
+
+    click(window, "detail-cover", cx);
+    assert!(exists(window, "viewer", cx));
+    assert!(!exists(window, "picture-cover", cx), "the picture shown first is the cover");
+    assert!(!dir.path().join("gallery").exists(), "nothing is downloaded before it is looked at");
+    press(window, "left", cx);
+    assert!(dir.path().join("gallery").exists());
+    let third = [fixtures::PNG, b"third"].concat();
+    let shown = |view: &Entity<LibraryView>, cx: &mut TestAppContext| {
+        view.read_with(cx, |view, _| std::fs::read(view.viewer.as_ref().unwrap().shown.as_ref().unwrap().path.as_ref().unwrap()).unwrap())
+    };
+    assert_eq!(shown(&view, cx), third);
+    click(window, "picture-keep", cx);
+    assert_eq!(shown(&view, cx), third, "keeping a picture stays on it although it moves forward in the list");
+    press(window, "right", cx);
+    assert_eq!(shown(&view, cx), fixtures::PNG);
+    click(window, "picture-keep", cx);
+    assert!(!exists(window, "picture-keep", cx) && exists(window, "picture-remove", cx));
+    click(window, "picture-cover", cx);
+    read(&view, cx, |view, library| {
+        assert_eq!(std::fs::read(library.cover_path(view.rows[0]).unwrap()).unwrap(), fixtures::PNG);
+    });
+
+    let own = dir.path().join("own.png");
+    std::fs::write(&own, [fixtures::PNG, b"different"].concat()).unwrap();
+    let broken = dir.path().join("broken.png");
+    std::fs::write(&broken, b"no picture").unwrap();
+    click(window, "picture-add", cx);
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && options.multiple);
+        Some(vec![own, broken])
+    });
+    assert!(exists(window, "viewer", cx));
+    view.read_with(cx, |view, _| assert_eq!(view.viewer.as_ref().unwrap().unreadable, 1));
+    read(&view, cx, |view, library| assert_eq!(library.pictures(view.rows[0]).len(), 4));
+    press(window, "right", cx);
+    click(window, "picture-remove", cx);
+    read(&view, cx, |view, library| assert_eq!(library.pictures(view.rows[0]).len(), 3));
+    press(window, "escape", cx);
+    assert!(!exists(window, "viewer", cx));
 }

@@ -440,6 +440,7 @@ fn pictures_deleted_from_the_cache_folder_are_read_again_after_reopening() {
 
     fs::remove_dir_all(data.path().join("thumbs")).unwrap();
     let mut library = Library::open(data.path()).unwrap();
+    library.check_thumbs();
     library.scan_root(assets.path(), CodePage::Other).unwrap();
     run_all(&mut library);
     assert!(picture(&library).exists());
@@ -636,4 +637,49 @@ fn a_license_filter_drops_only_items_whose_every_license_says_no() {
     );
     assert_eq!(shown(personal(&[Vn3Answer::Deny])), [shoes]);
     assert_eq!(shown(personal(&[Vn3Answer::AnyPurpose])).len(), 2);
+}
+
+#[test]
+fn an_item_without_a_store_picture_shows_its_promotion_picture_or_the_preview_of_a_prefab() {
+    const PIXEL: &[u8] = &[
+        0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0,
+        0x90, 0x77, 0x53, 0xde, 0, 0, 0, 12, b'I', b'D', b'A', b'T', 8, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0, 0, 3, 1, 1, 0, 0x18, 0xdd,
+        0x8d, 0xb0, 0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82,
+    ];
+    let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+    for (n, path, preview) in [(1, "Assets/Shop/Ring/Ring_Black.prefab", b"black".as_slice()), (2, "Assets/Shop/Ring/Ring.prefab", b"plain")] {
+        for (name, bytes) in [("pathname", path.as_bytes()), ("asset", b"data"), ("preview.png", preview)] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(bytes.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder.append_data(&mut header, format!("{n:032x}/{name}"), bytes).unwrap();
+        }
+    }
+    let package = builder.into_inner().unwrap().finish().unwrap();
+    let (data, assets) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(assets.path(), "Ring.unitypackage", &package);
+    write_zip(assets.path(), "Coat.zip", &[("Coat/Coat.unitypackage", &package), ("Coat/Tex/thumbnail_old.png", b"x"), ("Coat/サムネイル.png", PIXEL)]);
+    write_zip(assets.path(), "Hat.zip", &[("Hat/Hat.unitypackage", &package), ("Hat/avatar thumbnail.jpg", b"broken")]);
+    write(assets.path(), "Shoes/Shoes.fbx", b"fbx");
+    write(assets.path(), "Shoes/Shoes_Thumbnail.PNG", PIXEL);
+    let mut library = Library::open(data.path()).unwrap();
+    library.scan_root(assets.path(), CodePage::Other).unwrap();
+    run_all(&mut library);
+    let cover = |library: &Library, title: &str| {
+        let id = library.items().iter().find(|item| item.title == title).unwrap().id;
+        assert_eq!(library.cover_path(id), None, "a found picture is not the user's cover");
+        fs::read(library.found_cover_path(id).unwrap()).unwrap()
+    };
+
+    assert_eq!(cover(&library, "Ring"), b"plain");
+    assert!(cover(&library, "Coat").starts_with(b"\x89PNG"));
+    assert!(cover(&library, "Shoes").starts_with(b"\x89PNG"));
+    assert_eq!(cover(&library, "Hat"), b"plain", "a picture that does not open falls back to the preview");
+    assert!(idle(&library));
+    drop(library);
+    let mut library = Library::open(data.path()).unwrap();
+    library.scan_root(assets.path(), CodePage::Other).unwrap();
+    assert!(idle(&library), "nothing is read twice");
+    assert_eq!(cover(&library, "Ring"), b"plain");
 }

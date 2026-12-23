@@ -6,6 +6,6 @@ pub mod snapshot;
 
 pub use snowcase_formats::FileKind;
 pub use snowcase_store::{
-    BlobId, BlobLocation, ConditionId, ConditionKind, FacetKey, FacetNode, FacetOrigin, FacetValue, FolderId, Item, ItemChanges, ItemId,
+    BlobId, BlobLocation, ConditionId, ConditionKind, FacetKey, FacetNode, FacetOrigin, FacetValue, FolderId, ImageOrigin, Item, ItemChanges, ItemId,
     LocationState, RootId, StoreError, TagId,
 };

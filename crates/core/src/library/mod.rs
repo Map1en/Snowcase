@@ -1,24 +1,28 @@
+use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 
-use snowcase_store::{Cache, ItemId, Store, StoreError};
+use snowcase_store::{Cache, ItemId, PackageKey, Store, StoreError};
 
 use crate::ingest::scan::ArchiveCache;
 use crate::ingest::vn3::PARSER_VERSION;
-use crate::snapshot::{Condition, Licenses, PackageSummary, Snapshot, record};
+use crate::snapshot::{Condition, GalleryPicture, Licenses, PackageSummary, Snapshot, record};
 
 mod edit;
 mod jobs;
 mod lookup;
+mod pictures;
 mod scanning;
 
 pub use edit::{Picture, StorePage};
 pub use jobs::{Done, Outcome, Task, Work, run};
+pub use pictures::{NewPicture, folder_size, prepare_picture};
 pub use scanning::ScanReport;
 
 const MEDIA: &str = "media";
 const THUMBS: &str = "thumbs";
+const GALLERY: &str = "gallery";
 
 pub const DEFAULT_FOLDER: &str = "Default";
 
@@ -27,6 +31,7 @@ pub struct Library {
     cache: Cache,
     snapshot: Arc<Snapshot>,
     archives: ArchiveCache,
+    repaint: HashSet<PackageKey>,
 }
 
 impl Library {
@@ -38,34 +43,42 @@ impl Library {
             catalog = store.load()?;
         }
         let opened = Cache::open(dir).and_then(|mut cache| {
-            let mut packages = cache.load_packages()?;
-            let pictured = packages.iter().flat_map(|scanned| scanned.result.iter().flatten()).any(|asset| asset.preview.is_some());
-            if pictured && !dir.join(THUMBS).exists() {
-                cache.forget_packages()?;
-                packages.clear();
-            }
+            let packages = cache.load_packages()?;
+            let gallery = cache.load_gallery()?;
+            let pictures = cache.load_pictures()?;
             let licenses = cache.load_licenses()?;
             let shortcuts = cache.load_shortcuts()?;
             let lookups = cache.load_lookups()?;
-            Ok((cache, packages, licenses, shortcuts, lookups))
+            Ok((cache, packages, gallery, pictures, licenses, shortcuts, lookups))
         });
-        let (cache, packages, scanned_licenses, shortcuts, lookups) = match opened {
+        let (cache, packages, gallery, pictures, scanned_licenses, shortcuts, lookups) = match opened {
             Ok(opened) => opened,
             Err(_) => {
                 Cache::remove(dir)?;
-                (Cache::open(dir)?, Vec::new(), Vec::new(), Vec::new(), Vec::new())
+                (Cache::open(dir)?, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
             }
         };
         let mut snapshot = Snapshot::new(catalog);
         snapshot.conditions = Arc::new(store.load_conditions()?.into_iter().filter_map(Condition::restore).collect());
         snapshot.media_dir = dir.join(MEDIA);
         snapshot.thumbs_dir = dir.join(THUMBS);
+        snapshot.gallery_dir = dir.join(GALLERY);
+        let mut galleries: HashMap<u64, Vec<GalleryPicture>> = HashMap::new();
+        for (page, picture) in gallery {
+            galleries.entry(u64::try_from(page).unwrap_or_default()).or_default().push(GalleryPicture {
+                url: picture.url,
+                file: picture.hash.zip(picture.mime),
+                missing: picture.missing,
+            });
+        }
+        snapshot.gallery = Arc::new(galleries);
         snapshot.packages = Arc::new(
             packages
                 .iter()
                 .map(|scanned| (scanned.key.clone(), Arc::new(PackageSummary::of(scanned))))
                 .collect(),
         );
+        snapshot.pictures = Arc::new(pictures.into_iter().map(|picture| (picture.key, picture.thumb)).collect());
         let mut licenses = Licenses::new();
         for scanned in scanned_licenses.into_iter().filter(|scanned| scanned.parser == PARSER_VERSION) {
             let license = match &scanned.result {
@@ -93,6 +106,7 @@ impl Library {
                 snapshot
             }),
             archives: ArchiveCache::default(),
+            repaint: HashSet::new(),
         })
     }
 

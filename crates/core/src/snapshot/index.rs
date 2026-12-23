@@ -16,6 +16,7 @@ pub(crate) struct Index {
     pub(crate) roots: HashMap<String, Vec<ItemId>>,
     pub(crate) booth: HashMap<ItemId, usize>,
     pub(crate) recent_since: i64,
+    pub(crate) covers: HashMap<ItemId, String>,
     pub(crate) words: HashMap<String, Vec<ItemId>>,
     pub(crate) shops: HashMap<String, Vec<ItemId>>,
 }
@@ -67,6 +68,23 @@ impl Snapshot {
             }
         }
         self.index = index;
+        let mut pictures: HashMap<&str, &str> = HashMap::new();
+        for (key, thumb) in self.pictures.iter() {
+            if let Some(thumb) = thumb {
+                pictures.insert(&key.fingerprint, thumb);
+            }
+        }
+        let mut covers = HashMap::new();
+        for item in &self.catalog.items {
+            let files = self.item_files(item.id);
+            let promoted = files.iter().find_map(|file| pictures.get(self.fingerprint(file.blob_id)?));
+            let face = promoted.map(|thumb| (*thumb).to_owned()).or_else(|| {
+                let faces = self.located_packages(item.id).into_iter().filter_map(|(_, _, summary)| summary.face.as_ref());
+                faces.min_by_key(|(path, _)| (path.chars().count(), path.as_str())).map(|(_, thumb)| thumb.clone())
+            });
+            covers.extend(face.map(|face| (item.id, face)));
+        }
+        self.index.covers = covers;
         let mut roots: HashMap<String, Vec<ItemId>> = HashMap::new();
         for item in &self.catalog.items {
             for root in self.package_roots(item.id) {

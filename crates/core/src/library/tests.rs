@@ -505,6 +505,7 @@ fn linking_a_booth_page_sets_title_shop_link_and_a_stored_cover() {
         name: "Sample Gloves".into(),
         shop: "Sample Shop".into(),
         url: "https://shop.booth.pm/items/7".into(),
+        images: Vec::new(),
     };
     let picture = Picture {
         bytes: b"jpeg bytes".to_vec(),

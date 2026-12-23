@@ -6,22 +6,26 @@ use std::sync::Arc;
 
 use snowcase_formats::{
     FileKind, PackageAsset, QUICK_SPAN, crc32, is_junk, list_unitypackage, list_zipped_unitypackage, pdf_text,
-    quick_fingerprint, read_zip_member,
+    quick_fingerprint, read_zip_member, shrink_picture,
 };
 use snowcase_store::{
-    BlobId, FacetKey, FacetOrigin, FacetValue, ItemId, LocationState, PackageKey, ScannedLicense, ScannedPackage, ScannedShortcut,
+    BlobId, FacetKey, FacetOrigin, FacetValue, ItemId, LocationState, PackageKey, ScannedLicense, ScannedPackage, ScannedPicture, ScannedShortcut,
     StoreError,
 };
 
 use snowcase_booth::shortcut_item_id;
+use unicode_normalization::UnicodeNormalization;
 
 use super::Library;
 use super::edit::write_once;
 use crate::ingest::vn3::{PARSER_VERSION, Vn3License, parse_vn3};
+use crate::disk::natural_cmp;
 use crate::snapshot::{PackageSummary, item_node, record, thumb_path};
 
 const LICENSE_LIMIT: u64 = 4 * 1024 * 1024;
 const SHORTCUT_LIMIT: u64 = 64 * 1024;
+const PICTURE_LIMIT: u64 = 64 * 1024 * 1024;
+const PICTURE_SIDE: u32 = 480;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Task {
@@ -30,6 +34,7 @@ pub enum Task {
     Package { member: Option<String>, bytes: u64, fingerprint: String, thumbs: PathBuf },
     License { member: Option<String>, bytes: u64, fingerprint: String },
     Shortcut { member: Option<String>, bytes: u64, fingerprint: String },
+    Picture { member: Option<String>, bytes: u64, fingerprint: String, thumbs: PathBuf },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +50,10 @@ impl Work {
         match self.task {
             Task::Fingerprint => self.size.min(2 * QUICK_SPAN),
             Task::Crc { .. } => self.size,
-            Task::Package { bytes, .. } | Task::License { bytes, .. } | Task::Shortcut { bytes, .. } => bytes,
+            Task::Package { bytes, .. }
+            | Task::License { bytes, .. }
+            | Task::Shortcut { bytes, .. }
+            | Task::Picture { bytes, .. } => bytes,
         }
     }
 }
@@ -57,6 +65,7 @@ pub enum Done {
     Package(Result<Vec<PackageAsset>, String>),
     License(Result<Option<Vn3License>, String>),
     Shortcut(Option<u64>),
+    Picture(Option<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +96,13 @@ pub fn run(work: Work) -> Outcome {
                 let text = read_limited(file, member.as_deref(), LICENSE_LIMIT).map_err(|error| error.to_string()).and_then(|bytes| pdf_text(&bytes));
                 Ok(Done::License(text.map(|text| parse_vn3(&text))))
             }
+            Task::Picture { member, thumbs, .. } => {
+                let bytes = read_limited(file, member.as_deref(), PICTURE_LIMIT).map_err(|error| error.to_string());
+                match bytes.and_then(|bytes| shrink_picture(&bytes, PICTURE_SIDE)) {
+                    Ok(small) => save_preview(thumbs, &small).map(|hash| Done::Picture(Some(hash))),
+                    Err(_) => Ok(Done::Picture(None)),
+                }
+            }
             Task::Shortcut { member, .. } => {
                 let bytes = read_limited(file, member.as_deref(), SHORTCUT_LIMIT).ok();
                 Ok(Done::Shortcut(bytes.and_then(|bytes| shortcut_item_id(&String::from_utf8_lossy(&bytes)))))
@@ -94,6 +110,14 @@ pub fn run(work: Work) -> Outcome {
         })
         .map_err(|error| error.to_string());
     Outcome { work, result }
+}
+
+fn is_promotion(path: &str) -> bool {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path).nfkc().collect::<String>().to_lowercase();
+    let Some((stem, "jpg" | "jpeg" | "png" | "webp")) = name.rsplit_once('.') else {
+        return false;
+    };
+    !is_junk(path) && ["サムネ", "samune", "thumbnail", "商品画像", "宣伝"].iter().any(|word| stem.contains(word))
 }
 
 fn save_preview(thumbs: &Path, bytes: &[u8]) -> std::io::Result<String> {
@@ -176,7 +200,7 @@ impl Library {
         let present = self.present_paths();
         let scanned = |blob: BlobId, member: &str| {
             self.package_key(blob, member)
-                .is_some_and(|key| self.packages.contains_key(&key))
+                .is_some_and(|key| self.packages.contains_key(&key) && !self.repaint.contains(&key))
         };
         let mut unpacked: HashMap<BlobId, HashSet<&str>> = HashMap::new();
         for file in &catalog.files {
@@ -217,6 +241,15 @@ impl Library {
             let small = |path: &str, bytes: u64, extension: &str, limit: u64| {
                 bytes <= limit && path.to_lowercase().ends_with(extension) && !is_junk(path)
             };
+            let picture = |member: Option<String>, bytes: u64| Task::Picture {
+                member,
+                bytes,
+                fingerprint: fingerprint.clone(),
+                thumbs: self.thumbs_dir.clone(),
+            };
+            let picture_scanned = |member: &str| {
+                self.package_key(blob.id, member).is_some_and(|key| self.pictures.contains_key(&key))
+            };
             let is_shortcut = |path: &str, bytes: u64| small(path, bytes, ".url", SHORTCUT_LIMIT);
             let is_license = |path: &str, bytes: u64| small(path, bytes, ".pdf", LICENSE_LIMIT);
             let shortcut_scanned = |member: &str| {
@@ -240,9 +273,22 @@ impl Library {
             if is_shortcut(&path_text, size) && !shortcut_scanned("") {
                 push(shortcut(None, size));
             }
+            if is_promotion(&path_text) && size <= PICTURE_LIMIT && !picture_scanned("") {
+                push(picture(None, size));
+            }
             if path_text.to_lowercase().ends_with(".zip")
                 && let Some(entries) = self.archives.get(&path_text)
             {
+                let promoted = entries
+                    .iter()
+                    .filter(|entry| is_promotion(&entry.path) && entry.size <= PICTURE_LIMIT)
+                    .min_by(|a, b| {
+                        let depth = |path: &str| path.matches('/').count();
+                        depth(&a.path).cmp(&depth(&b.path)).then_with(|| natural_cmp(&a.path, &b.path))
+                    });
+                if let Some(entry) = promoted.filter(|entry| !picture_scanned(&entry.path)) {
+                    push(picture(Some(entry.path.clone()), entry.size));
+                }
                 for entry in entries {
                     let is_package = entry.path.to_lowercase().ends_with(".unitypackage") && !is_junk(&entry.path);
                     let covered = unpacked.get(&blob.id).is_some_and(|members| members.contains(entry.path.as_str()));
@@ -278,6 +324,7 @@ impl Library {
         let mut packages = Vec::new();
         let mut licenses = Vec::new();
         let mut shortcuts = Vec::new();
+        let mut pictures = Vec::new();
         self.store.transaction(|store| {
             for outcome in outcomes {
                 let blob_id = outcome.work.blob_id;
@@ -298,6 +345,15 @@ impl Library {
                             member: member.clone().unwrap_or_default(),
                         };
                         licenses.push((key, result.clone()));
+                    }
+                    (Ok(Done::Picture(thumb)), Task::Picture { member, fingerprint, .. }) => {
+                        pictures.push(ScannedPicture {
+                            key: PackageKey {
+                                fingerprint: fingerprint.clone(),
+                                member: member.clone().unwrap_or_default(),
+                            },
+                            thumb: thumb.clone(),
+                        });
                     }
                     (Ok(Done::Shortcut(booth_id)), Task::Shortcut { member, fingerprint, .. }) => {
                         shortcuts.push(ScannedShortcut {
@@ -327,6 +383,15 @@ impl Library {
             Ok(())
         })?;
         self.cache.save_packages(&packages)?;
+        let lost = |hash: &String| !self.snapshot.preview_path(hash).exists();
+        pictures.retain(|picture| !picture.thumb.as_ref().is_some_and(lost));
+        for scanned in &packages {
+            if scanned.result.iter().flatten().filter_map(|asset| asset.preview.as_ref()).any(lost) {
+                self.repaint.insert(scanned.key.clone());
+            } else {
+                self.repaint.remove(&scanned.key);
+            }
+        }
         let scanned: Vec<ScannedLicense> = licenses
             .iter()
             .map(|(key, result)| ScannedLicense {
@@ -340,6 +405,7 @@ impl Library {
             .collect();
         self.cache.save_licenses(&scanned)?;
         self.cache.save_shortcuts(&shortcuts)?;
+        self.cache.save_pictures(&pictures)?;
         let snapshot = Arc::make_mut(&mut self.snapshot);
         if !shortcuts.is_empty() {
             let known = Arc::make_mut(&mut snapshot.shortcuts);
@@ -347,6 +413,8 @@ impl Library {
                 known.insert(scanned.key, scanned.booth_id.and_then(|id| u64::try_from(id).ok()));
             }
         }
+        let known = Arc::make_mut(&mut snapshot.pictures);
+        known.extend(pictures.into_iter().map(|picture| (picture.key, picture.thumb)));
         let known = Arc::make_mut(&mut snapshot.licenses);
         for (key, result) in licenses {
             record(known, key, result.ok().flatten().map(Arc::new));

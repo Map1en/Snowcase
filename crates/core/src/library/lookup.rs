@@ -79,7 +79,7 @@ impl Library {
         let status = result.status();
         let candidates = match result {
             LookupResult::Confirmed { listing, cover, small } if !self.has_booth_source(id) => {
-                let page = StorePage::from(&listing.item);
+                let page = StorePage::new(&listing.item, &listing.images);
                 self.link_store(id, &page, cover.as_ref(), small.as_ref(), LinkedBy::Auto)?;
                 self.refresh_items(&[id])?;
                 Vec::new()

@@ -14,6 +14,7 @@ pub struct PackageSummary {
     pub paths: Vec<String>,
     pub(crate) lower: Vec<String>,
     pub previews: Vec<Option<String>>,
+    pub(crate) face: Option<(String, String)>,
 }
 
 const SHOP_SHARE: f64 = 0.6;
@@ -53,7 +54,13 @@ impl PackageSummary {
                         *roots.entry(parts[..depth].join("/")).or_default() += 1;
                     }
                 }
+                let face = assets
+                    .iter()
+                    .filter(|asset| asset.is_file && asset.path.to_lowercase().ends_with(".prefab"))
+                    .filter_map(|asset| Some((asset.path.clone(), asset.preview.clone()?)))
+                    .min_by_key(|(path, _)| (path.chars().count(), path.clone()));
                 Self {
+                    face,
                     files: files.len(),
                     root: roots
                         .into_iter()

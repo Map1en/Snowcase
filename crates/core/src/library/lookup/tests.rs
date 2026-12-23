@@ -105,7 +105,7 @@ fn an_automatic_link_never_replaces_a_cover_the_item_already_has() {
     let (_data, _assets, mut library) = library_with(&[("Seashell/Seashell_v1.0.0.unitypackage", b"seashell")]);
     let seashell = id_of(&library, "Seashell");
     let lookup = library.pending_lookups().remove(0);
-    let page = StorePage { external_id: "1".into(), name: "Mine".into(), shop: "Shop".into(), url: "https://booth.pm/items/1".into() };
+    let page = StorePage { external_id: "1".into(), name: "Mine".into(), shop: "Shop".into(), url: "https://booth.pm/items/1".into(), images: Vec::new() };
     library.link_booth(seashell, &page, Some(&picture(b"chosen")), None).unwrap();
 
     let confirmed = LookupResult::Confirmed { listing: Box::new(listing(2, &[])), cover: Some(picture(b"other")), small: None };
@@ -141,7 +141,7 @@ fn unlinking_removes_the_stored_cover_and_keeps_the_item_from_being_linked_autom
     let mut reopened = Library::open(data.path()).unwrap();
     assert!(reopened.pending_lookups().is_empty(), "the choice survives a rebuilt cache");
 
-    let page = StorePage { external_id: "8".into(), name: "Right one".into(), shop: "Shop".into(), url: "https://booth.pm/items/8".into() };
+    let page = StorePage { external_id: "8".into(), name: "Right one".into(), shop: "Shop".into(), url: "https://booth.pm/items/8".into(), images: Vec::new() };
     reopened.link_booth(seashell, &page, Some(&picture(b"right")), None).unwrap();
     assert_eq!(reopened.booth_page(seashell).map(|(_, title)| title), Some("Right one"));
     assert!(reopened.cover_path(seashell).unwrap().exists());
@@ -182,7 +182,7 @@ fn unlinking_keeps_a_picture_another_item_still_uses() {
         ("Coral/Coral_v1.0.0.unitypackage", b"coral"),
     ]);
     let (seashell, coral) = (id_of(&library, "Seashell"), id_of(&library, "Coral"));
-    let page = StorePage { external_id: "7".into(), name: "Both".into(), shop: "Shop".into(), url: "https://booth.pm/items/7".into() };
+    let page = StorePage { external_id: "7".into(), name: "Both".into(), shop: "Shop".into(), url: "https://booth.pm/items/7".into(), images: Vec::new() };
     for id in [seashell, coral] {
         library.link_booth(id, &page, Some(&picture(b"large")), Some(&picture(b"small"))).unwrap();
     }
