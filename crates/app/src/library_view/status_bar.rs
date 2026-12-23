@@ -111,7 +111,6 @@ impl LibraryView {
             let note = match lookup.halted {
                 Some(Halt::Busy) => Some(tr!(cx, "status.lookup_busy")),
                 Some(Halt::Refused) => Some(tr!(cx, "status.lookup_refused")),
-                Some(Halt::Budget) => Some(tr!(cx, "status.lookup_budget")),
                 Some(Halt::Offline) => Some(tr!(cx, "status.lookup_offline")),
                 None if lookup.paused => Some(tr!(cx, "status.paused")),
                 None => None,

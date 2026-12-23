@@ -1907,12 +1907,6 @@ status.lookup_refused:
   zh-TW: "BOOTH 暫時拒絕請求，已停止自動補全"
   ja: "BOOTH がリクエストを拒否したため自動照合を停止"
   ko: "BOOTH가 요청을 거부해 자동 보완을 중지"
-status.lookup_budget:
-  en: "Today's lookups used up, continuing tomorrow"
-  zh-CN: "今天的查询额度已用完，明天继续"
-  zh-TW: "今天的查詢額度已用完，明天繼續"
-  ja: "本日の照合上限に達したため明日再開"
-  ko: "오늘 조회 한도를 다 써서 내일 계속"
 status.lookup_offline:
   en: "Can't reach BOOTH, will try again later"
   zh-CN: "连不上 BOOTH，稍后再试"

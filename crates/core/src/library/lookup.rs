@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use snowcase_booth::Purchase;
 use snowcase_store::{Item, ItemId, LinkedBy, StoreError, StoreKind, StoredLookup};
@@ -151,12 +152,14 @@ impl Library {
         Ok(pending.filter(|lookup| lookup.purchased).map(|lookup| lookup.item_id).collect())
     }
 
-    pub fn lookups_spent_today(&mut self, day: &str) -> Result<i32, StoreError> {
-        self.cache.budget_used(day)
+    pub fn lookups_stopped_until(&mut self) -> Result<Option<SystemTime>, StoreError> {
+        let until = self.cache.lookups_stopped_until()?;
+        Ok(until.and_then(|until| Some(UNIX_EPOCH + Duration::from_secs(u64::try_from(until).ok()?))))
     }
 
-    pub fn spend_lookups(&mut self, day: &str, requests: i32) -> Result<(), StoreError> {
-        self.cache.spend_budget(day, requests)
+    pub fn stop_lookups(&mut self, until: SystemTime) -> Result<(), StoreError> {
+        let until = until.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        self.cache.stop_lookups(i64::try_from(until).unwrap_or(i64::MAX))
     }
 }
 

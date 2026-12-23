@@ -1,11 +1,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use gpui_kit::{AppContext, TestAppContext};
 use snowcase_booth::{FetchError, Fetched};
-use snowcase_core::library::Library;
-use snowcase_core::lookup::DAILY_REQUESTS;
 use snowcase_testing::fixtures::{self, Fixture};
 use snowcase_testing::ui::{click, exists, open};
 
@@ -280,10 +278,8 @@ impl Account for Buyer {
 }
 
 #[gpui_kit::test]
-fn reading_the_purchases_links_an_item_even_when_the_daily_requests_are_used_up(cx: &mut TestAppContext) {
-    let (Fixture { mut library, dir }, _assets) = fixtures::licensed();
-    let day = (SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() / 86_400).to_string();
-    library.spend_lookups(&day, DAILY_REQUESTS).unwrap();
+fn reading_the_purchases_links_an_item_the_search_could_not_find(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::licensed();
     let site = fixtures::booth_site("Another name", "Hair_v1.2.unitypackage");
     let fetch = move |url: &str, _: bool| match site.iter().find(|(known, _)| known == url) {
         Some((_, bytes)) => Ok(Fetched { bytes: bytes.clone(), mime: "image/jpeg".into() }),
@@ -319,7 +315,6 @@ fn reading_the_purchases_links_an_item_even_when_the_daily_requests_are_used_up(
     assert_eq!(note(cx), Some(SyncNote::Done { products: 1, matched: 1 }));
     assert_eq!(linked(cx), Some(fixtures::BOOTH_ID));
     assert!(exists(window, "sign-out-booth", cx));
-    assert_eq!(Library::open(dir.path()).unwrap().lookups_spent_today(&day).unwrap(), DAILY_REQUESTS);
 
     buyer.expired.store(true, Ordering::SeqCst);
     click(window, "sync-purchases", cx);

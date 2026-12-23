@@ -961,10 +961,10 @@ fn a_wrong_booth_link_can_be_removed_and_does_not_come_back(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
-fn without_a_connection_the_lookup_stops_and_leaves_the_daily_requests_untouched(cx: &mut TestAppContext) {
+fn without_a_connection_the_lookup_stops_but_not_for_the_day(cx: &mut TestAppContext) {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::time::Duration;
 
     use crate::library_store::Halt;
 
@@ -985,9 +985,7 @@ fn without_a_connection_the_lookup_stops_and_leaves_the_daily_requests_untouched
     assert!(!exists(window, "pause-lookup", cx));
     view.read_with(cx, |view, cx| assert_eq!(view.store.read(cx).lookup_progress().halted, Some(Halt::Offline)));
     assert_eq!(requests.load(Ordering::SeqCst), 4);
-    let day = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() / 86_400;
-    let mut library = Library::open(dir.path()).unwrap();
-    assert_eq!(library.lookups_spent_today(&day.to_string()).unwrap(), 0);
+    assert_eq!(Library::open(dir.path()).unwrap().lookups_stopped_until().unwrap(), None);
 }
 
 #[gpui_kit::test]
@@ -1018,7 +1016,7 @@ fn an_item_booth_keeps_failing_on_is_not_asked_for_again_by_the_next_scan(cx: &m
 }
 
 #[gpui_kit::test]
-fn a_refusal_uses_up_the_day_so_a_restart_does_not_ask_again(cx: &mut TestAppContext) {
+fn a_refusal_stops_lookups_for_a_day_even_after_a_restart(cx: &mut TestAppContext) {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1041,7 +1039,7 @@ fn a_refusal_uses_up_the_day_so_a_restart_does_not_ask_again(cx: &mut TestAppCon
     let (window, view) = open_with_fetch(Library::open(dir.path()).unwrap(), refuse(&requests), cx);
 
     assert!(exists(window, "lookup-progress", cx));
-    view.read_with(cx, |view, cx| assert_eq!(view.store.read(cx).lookup_progress().halted, Some(Halt::Budget)));
+    view.read_with(cx, |view, cx| assert_eq!(view.store.read(cx).lookup_progress().halted, Some(Halt::Refused)));
     assert_eq!(requests.load(Ordering::SeqCst), 2);
 }
 

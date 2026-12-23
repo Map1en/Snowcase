@@ -10,8 +10,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::library::Picture;
 
 pub const RULES: i32 = 2;
-pub const DAILY_REQUESTS: i32 = 500;
-pub const STOPPED_BY_BOOTH: i32 = 2 * DAILY_REQUESTS;
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -193,8 +192,8 @@ pub enum Next {
     Continue,
     Retry(Duration),
     Skip(Status),
-    StopToday,
-    StopFor(Duration),
+    Busy(Duration),
+    Refused(Duration),
     Offline(Duration),
 }
 
@@ -249,7 +248,7 @@ impl Throttle {
                 self.busy += 1;
                 self.interval = (self.interval * 2).min(MAX_INTERVAL);
                 if self.busy >= 3 {
-                    return Next::StopToday;
+                    return Next::Busy(DAY);
                 }
                 let backoff = Duration::from_secs(30) * 2u32.pow(self.busy - 1);
                 Next::Retry(retry_after.map_or(backoff, Duration::from_secs).min(MAX_BACKOFF))
@@ -258,7 +257,7 @@ impl Throttle {
                 self.streak = 0;
                 self.forbidden += 1;
                 if self.forbidden >= 2 {
-                    Next::StopFor(Duration::from_secs(24 * 60 * 60))
+                    Next::Refused(DAY)
                 } else {
                     Next::Skip(Status::NeedsLogin)
                 }

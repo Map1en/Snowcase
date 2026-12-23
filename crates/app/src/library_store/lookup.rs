@@ -1,13 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use futures::channel::oneshot;
 use gpui_kit::*;
 use snowcase_booth::{self as booth, Card, FetchError, Fetched, Listing};
 use snowcase_core::{ItemId, StoreError};
 use snowcase_core::library::{Edit, Library, Picture, StorePage};
-use snowcase_core::lookup::{DAILY_REQUESTS, Lookup, LookupResult, Next, RETRIES, STOPPED_BY_BOOTH, Status, Throttle};
+use snowcase_core::lookup::{Lookup, LookupResult, Next, RETRIES, Status, Throttle};
 
 use super::LibraryStore;
 use super::purchases::Account;
@@ -44,7 +44,6 @@ impl BoothAccess {
 pub enum Halt {
     Busy,
     Refused,
-    Budget,
     Offline,
 }
 
@@ -85,21 +84,9 @@ impl Lookups {
     }
 }
 
-fn today() -> String {
-    let days = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() / 86_400;
-    days.to_string()
-}
-
-fn next_day() -> SystemTime {
-    let days = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() / 86_400;
-    UNIX_EPOCH + Duration::from_secs((days + 1) * 86_400)
-}
-
 struct Session {
     access: BoothAccess,
     throttle: Throttle,
-    spent: i32,
-    unmetered: bool,
     searches: HashMap<String, Vec<Card>>,
     listings: HashMap<u64, Result<Listing, Status>>,
 }
@@ -267,27 +254,29 @@ impl LibraryStore {
         let Some(access) = self.lookups.access.clone() else {
             return;
         };
-        let blocked = self.is_halted() && self.lookups.progress.halted != Some(Halt::Budget);
-        if blocked || self.lookups.manual && self.lookups.asked.is_empty() {
+        if self.is_halted() || self.lookups.manual && self.lookups.asked.is_empty() {
             return;
         }
         if self.lookups.progress.running {
             self.lookups.again = true;
             return;
         }
-        let day = today();
-        let listed = self.change(cx, move |library| {
-            let spent = library.lookups_spent_today(&day)?;
-            Ok((library.pending_lookups(), spent))
-        });
+        let listed = self.change(cx, |library| Ok((library.pending_lookups(), library.lookups_stopped_until()?)));
         let earlier = self.lookups.progress.finished.then_some(self.lookups.progress.linked);
         self.lookups.progress = LookupProgress { running: true, ..LookupProgress::default() };
         self.lookups.again = false;
-        self.lookups.resume_at = None;
         cx.notify();
         let task = cx.spawn(async move |this, cx| {
-            if let Some((pending, spent)) = listed.await {
-                run(&this, cx, access, pending, spent).await;
+            match listed.await {
+                Some((_, Some(until))) if SystemTime::now() < until => {
+                    this.update(cx, |this, _| {
+                        this.lookups.progress.halted = Some(Halt::Refused);
+                        this.lookups.resume_at = Some(until);
+                    })
+                    .ok();
+                }
+                Some((pending, _)) => run(&this, cx, access, pending).await,
+                None => {}
             }
             this.update(cx, |this, cx| {
                 let lookups = &mut this.lookups;
@@ -311,7 +300,7 @@ impl LibraryStore {
     }
 }
 
-async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAccess, mut pending: Vec<Lookup>, spent: i32) {
+async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAccess, mut pending: Vec<Lookup>) {
     this.update(cx, |this, cx| {
         pending.retain(|lookup| !this.lookups.failed.contains(&lookup.item_id));
         this.lookups.progress.total = pending.len();
@@ -321,8 +310,6 @@ async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAc
     let mut session = Session {
         throttle: Throttle::new(access.start, access.floor),
         access,
-        spent,
-        unmetered: false,
         searches: HashMap::new(),
         listings: HashMap::new(),
     };
@@ -402,14 +389,7 @@ async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAc
         if !wanted.unwrap_or_default() {
             continue;
         }
-        let before = session.spent;
-        let outcome = look_up(&mut session, &lookup, cx).await;
-        let used = match outcome {
-            Err(Failure::Halt(Halt::Busy | Halt::Refused, _)) => STOPPED_BY_BOOTH - before,
-            _ => session.spent - before,
-        };
-        let day = today();
-        let (result, halt) = match outcome {
+        let (result, halt) = match look_up(&mut session, &lookup, cx).await {
             Ok(result) => (Some(result), None),
             Err(Failure::Skip(status)) => (Some(skipped(status)), None),
             Err(Failure::Keep) => (None, None),
@@ -430,7 +410,9 @@ async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAc
         let more = usize::from(matches!(&result, Some(LookupResult::Candidates(cards)) if cards.len() > 1));
         let write = this.update(cx, |this, cx| {
             this.change(cx, move |library| {
-                library.spend_lookups(&day, used)?;
+                if let Some((Halt::Busy | Halt::Refused, until)) = halt {
+                    library.stop_lookups(until)?;
+                }
                 match result {
                     Some(result) => library.apply_lookup(lookup, result),
                     None => Ok(false),
@@ -484,21 +466,17 @@ pub(super) async fn pause(cx: &mut AsyncApp, wait: Duration) {
 
 async fn request(session: &mut Session, url: String, cx: &mut AsyncApp) -> Result<Vec<u8>, Failure> {
     for _ in 0..=RETRIES {
-        if session.spent >= if session.unmetered { STOPPED_BY_BOOTH } else { DAILY_REQUESTS } {
-            return Err(Failure::Halt(Halt::Budget, next_day()));
-        }
         let wait = session.throttle.wait();
         pause(cx, wait).await;
         let fetch = session.access.fetch.clone();
         let target = url.clone();
         let reply = cx.background_spawn(async move { fetch(&target, false) }).await;
-        session.spent += i32::from(!session.unmetered && !matches!(reply, Err(FetchError::Network(_))));
         match session.throttle.record(reply.as_ref().map(|_| ())) {
             Next::Continue => return reply.map(|fetched| fetched.bytes).map_err(|_| Failure::Skip(Status::Failed)),
             Next::Retry(wait) => pause(cx, wait).await,
             Next::Skip(status) => return Err(Failure::Skip(status)),
-            Next::StopToday => return Err(Failure::Halt(Halt::Busy, next_day())),
-            Next::StopFor(wait) => return Err(Failure::Halt(Halt::Refused, SystemTime::now() + wait)),
+            Next::Busy(wait) => return Err(Failure::Halt(Halt::Busy, SystemTime::now() + wait)),
+            Next::Refused(wait) => return Err(Failure::Halt(Halt::Refused, SystemTime::now() + wait)),
             Next::Offline(wait) => return Err(Failure::Halt(Halt::Offline, SystemTime::now() + wait)),
         }
     }
@@ -586,7 +564,6 @@ async fn confirmed(session: &mut Session, found: Listing, cx: &mut AsyncApp) -> 
 }
 
 async fn look_up(session: &mut Session, lookup: &Lookup, cx: &mut AsyncApp) -> Result<LookupResult, Failure> {
-    session.unmetered = lookup.purchased;
     if !lookup.others.is_empty() {
         return compare_others(session, lookup, cx).await;
     }

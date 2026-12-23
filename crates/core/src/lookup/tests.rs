@@ -40,7 +40,7 @@ fn successes_speed_up_to_the_floor_and_busy_replies_back_off_then_stop() {
         throttle.record(Err(&FetchError::Status { code: 429, retry_after: Some(90) })),
         Next::Retry(Duration::from_secs(90))
     );
-    assert_eq!(throttle.record(Err(&busy)), Next::StopToday);
+    assert_eq!(throttle.record(Err(&busy)), Next::Busy(DAY));
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn one_forbidden_item_is_skipped_but_two_in_a_row_stop_for_a_day() {
     assert_eq!(throttle.record(Err(&forbidden)), Next::Skip(Status::NeedsLogin));
     assert_eq!(throttle.record(Ok(())), Next::Continue);
     assert_eq!(throttle.record(Err(&forbidden)), Next::Skip(Status::NeedsLogin));
-    assert_eq!(throttle.record(Err(&forbidden)), Next::StopFor(Duration::from_secs(24 * 60 * 60)));
+    assert_eq!(throttle.record(Err(&forbidden)), Next::Refused(DAY));
     assert_eq!(throttle.record(Err(&FetchError::Status { code: 404, retry_after: None })), Next::Skip(Status::Gone));
 }
 

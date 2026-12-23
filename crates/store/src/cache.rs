@@ -97,9 +97,8 @@ diesel::table! {
 }
 
 diesel::table! {
-    budget (day) {
-        day -> Text,
-        used -> Integer,
+    lookup_stop (until) {
+        until -> BigInt,
     }
 }
 
@@ -249,9 +248,9 @@ impl Cache {
                  status TEXT NOT NULL,
                  candidates TEXT
              );
-             CREATE TABLE IF NOT EXISTS budget (
-                 day TEXT PRIMARY KEY NOT NULL,
-                 used INTEGER NOT NULL
+             DROP TABLE IF EXISTS budget;
+             CREATE TABLE IF NOT EXISTS lookup_stop (
+                 until BIGINT PRIMARY KEY NOT NULL
              );
              PRAGMA user_version = {VERSION};"
         ))?;
@@ -494,22 +493,12 @@ impl Cache {
             .collect())
     }
 
-    pub fn budget_used(&mut self, day: &str) -> Result<i32> {
-        Ok(budget::table
-            .find(day)
-            .select(budget::used)
-            .first(&mut self.conn)
-            .optional()?
-            .unwrap_or(0))
+    pub fn lookups_stopped_until(&mut self) -> Result<Option<i64>> {
+        Ok(lookup_stop::table.select(diesel::dsl::max(lookup_stop::until)).first(&mut self.conn)?)
     }
 
-    pub fn spend_budget(&mut self, day: &str, requests: i32) -> Result<()> {
-        diesel::insert_into(budget::table)
-            .values((budget::day.eq(day), budget::used.eq(requests)))
-            .on_conflict(budget::day)
-            .do_update()
-            .set(budget::used.eq(budget::used + requests))
-            .execute(&mut self.conn)?;
+    pub fn stop_lookups(&mut self, until: i64) -> Result<()> {
+        diesel::replace_into(lookup_stop::table).values(lookup_stop::until.eq(until)).execute(&mut self.conn)?;
         Ok(())
     }
 
