@@ -60,7 +60,8 @@ struct Scanning {
     last: Option<Instant>,
     unsupported: Vec<String>,
     offline: Vec<(RootId, PathBuf)>,
-    queued: Option<Option<PathBuf>>,
+    again: bool,
+    waiting: Vec<PathBuf>,
 }
 
 pub struct LibraryChanged;
@@ -167,8 +168,8 @@ impl LibraryStore {
     pub fn scan(&mut self, new_root: Option<PathBuf>, cx: &mut Context<Self>) {
         let has_roots = self.snapshot().is_some_and(|library| !library.roots().is_empty());
         if self.scanning.running {
-            let waiting = self.scanning.queued.take().flatten();
-            self.scanning.queued = Some(new_root.or(waiting));
+            self.scanning.again = true;
+            self.scanning.waiting.extend(new_root);
             return;
         }
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |now| i64::try_from(now.as_millis()).unwrap_or(i64::MAX));
@@ -217,7 +218,7 @@ impl LibraryStore {
                             let root = scan.root.clone();
                             let removed = listed.contains(&root)
                                 && !library.roots().iter().any(|(kept, _)| Path::new(&kept.path) == root);
-                            if removed {
+                            if removed || !listed.contains(&root) && library.overlaps_root(&root, None) {
                                 continue;
                             }
                             report.absorb(&root, library.apply_scan(scan)?);
@@ -236,8 +237,12 @@ impl LibraryStore {
                     this.scanning.unsupported = unsupported;
                 }
                 cx.notify();
-                if let Some(queued) = this.scanning.queued.take() {
-                    this.scan(queued, cx);
+                if std::mem::take(&mut this.scanning.again) {
+                    let next = (!this.scanning.waiting.is_empty()).then(|| this.scanning.waiting.remove(0));
+                    let more = std::mem::take(&mut this.scanning.waiting);
+                    this.scan(next, cx);
+                    this.scanning.again = !more.is_empty();
+                    this.scanning.waiting = more;
                     return;
                 }
                 this.start_background(cx);

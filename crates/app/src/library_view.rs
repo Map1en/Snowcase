@@ -21,7 +21,7 @@ use gpui_kit::component::select::{SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::*;
 use gpui_kit::*;
 use snowcase_core::ingest::files::{collect_files, inspect_file};
-use snowcase_core::library::{Library, below, comparable};
+use snowcase_core::library::{Edit, Library, below, comparable};
 use snowcase_core::snapshot::{Filter, Part, Scope, SortKey};
 use snowcase_core::{FacetNode, FolderId, ItemId, StoreError, TagId};
 
@@ -31,6 +31,8 @@ use crate::utils::prefs;
 
 pub(crate) use widgets::format_size;
 pub(crate) use detail::{BoothStatus, TreeNode, answer_label, item_label};
+
+actions!(library, [UndoEdit]);
 
 pub(crate) const RESCAN_AFTER: Duration = Duration::from_secs(60);
 
@@ -124,6 +126,7 @@ pub struct LibraryView {
     tag_manager: Option<tag_manager::TagManager>,
     viewer: Option<viewer::Viewer>,
     viewer_focus: FocusHandle,
+    focus: FocusHandle,
     tag_find: Entity<InputState>,
     tag_rename: Entity<InputState>,
     selects: Vec<(FilterField, Choices)>,
@@ -158,6 +161,9 @@ impl Render for LibraryView {
         v_flex()
             .id("library")
             .test_support()
+            .key_context("Library")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &UndoEdit, _, cx| this.undo(cx)))
             .relative()
             .size_full()
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
@@ -212,6 +218,7 @@ impl LibraryView {
                 this.leave_removed_root(cx);
                 this.refresh_disk(cx);
             }),
+            cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
             cx.observe_window_activation(window, |this, window, cx| {
                 let now = cx.background_executor().now();
                 let due = this.store.read(cx).last_scan().is_none_or(|last| now.duration_since(last) >= RESCAN_AFTER);
@@ -289,7 +296,7 @@ impl LibraryView {
                     return;
                 };
                 let name = input.read(cx).value();
-                this.change(cx, move |library| {
+                this.edit(Edit::Folder, cx, move |library| {
                     if let Some(folder) = library.create_folder(None, &name)? {
                         library.put_in_folder(id, folder)?;
                     }
@@ -353,6 +360,7 @@ impl LibraryView {
             tag_manager: None,
             viewer: None,
             viewer_focus: cx.focus_handle(),
+            focus: cx.focus_handle(),
             tag_find,
             tag_rename,
             selects,
@@ -378,6 +386,8 @@ impl LibraryView {
         view.refresh_choices(window, cx);
         view.refresh(cx);
         view.scan(None, cx);
+        cx.bind_keys([KeyBinding::new(if cfg!(target_os = "macos") { "cmd-z" } else { "ctrl-z" }, UndoEdit, Some("Library"))]);
+        view.focus.focus(window, cx);
         let weak = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             weak.update(cx, |this, cx| this.may_close(window, cx)).unwrap_or(true)
@@ -502,6 +512,31 @@ impl LibraryView {
         self.store
             .update(cx, |store, cx| store.change(cx, change))
             .detach();
+    }
+
+    pub(crate) fn edit<T: Send + 'static>(
+        &mut self,
+        edit: Edit,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Library) -> Result<T, StoreError> + Send + 'static,
+    ) {
+        self.change(cx, move |library| library.undoable(edit, change));
+    }
+
+    pub(crate) fn undo(&mut self, cx: &mut Context<Self>) {
+        if self.store.read(cx).snapshot().is_none_or(|library| library.last_edit().is_none()) {
+            return;
+        }
+        let undone = self.store.update(cx, |store, cx| store.change(cx, Library::undo));
+        cx.spawn(async move |this, cx| {
+            let undone = undone.await;
+            this.update(cx, |this, cx| {
+                this.notice = (undone == Some(false)).then_some("undo.failed");
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {

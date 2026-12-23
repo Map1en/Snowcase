@@ -12,6 +12,7 @@ use gpui_kit::*;
 use snowcase_core::TagId;
 use snowcase_core::ingest::names::tag_key;
 use snowcase_core::snapshot::{Snapshot, TagUse};
+use snowcase_core::library::Edit;
 
 use crate::i18n::tr;
 use crate::library_view::grid::{GRID_PADDING, centered};
@@ -106,7 +107,7 @@ impl LibraryView {
         if let Some(manager) = &mut self.tag_manager {
             manager.renaming = None;
         }
-        self.change(cx, move |library| library.rename_tag(tag, &name));
+        self.edit(Edit::Tags, cx, move |library| library.rename_tag(tag, &name));
     }
 
     fn merge_tags(&mut self, tags: BTreeSet<TagId>, into: TagId, name: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -120,7 +121,7 @@ impl LibraryView {
             if let Some(manager) = this.tag_manager.as_mut().filter(|manager| manager.picked.contains(&into)) {
                 manager.picked.clear();
             }
-            this.change(cx, move |library| library.merge_tags(&others, into));
+            this.edit(Edit::Tags, cx, move |library| library.merge_tags(&others, into));
         });
     }
 
@@ -129,7 +130,7 @@ impl LibraryView {
         let message = tr!(cx, "tags.delete_confirm", name = row.tag.name);
         let detail = tr!(cx, "tags.delete_detail", count = row.items);
         self.confirm_tags(&message, &detail, tr!(cx, "tags.delete"), window, cx, move |this, _, cx| {
-            this.change(cx, move |library| library.delete_tag(tag));
+            this.edit(Edit::Tags, cx, move |library| library.delete_tag(tag));
         });
     }
 

@@ -18,6 +18,7 @@ use gpui_kit::component::*;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Snapshot, item_node};
 use snowcase_core::{BlobId, BlobLocation, FacetKey, ItemId, LocationState};
+use snowcase_core::library::Edit;
 
 use crate::i18n::tr;
 use crate::library_view::*;
@@ -160,7 +161,7 @@ impl LibraryView {
                 cell = cell.child(removable(format!("remove-attribute-{ix}"), label, true, cx).on_click(
                     cx.listener(move |this, _, _, cx| {
                         let value = value.clone();
-                        this.change(cx, move |library| library.remove_facet(&item_node(id), key, &value));
+                        this.edit(Edit::Attribute, cx, move |library| library.remove_facet(&item_node(id), key, &value));
                     }),
                 ));
             }

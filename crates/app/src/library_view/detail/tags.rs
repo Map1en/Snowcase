@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Snapshot, item_node};
 use snowcase_core::{FacetNode, ItemId};
+use snowcase_core::library::Edit;
 
 use crate::i18n::tr;
 use crate::library_view::*;
@@ -21,7 +22,7 @@ impl LibraryView {
         if name.trim().is_empty() {
             return;
         }
-        self.change(cx, move |library| library.tag(&node, &name));
+        self.edit(Edit::Tag, cx, move |library| library.tag(&node, &name));
     }
 
     fn tag_target(&self, id: ItemId) -> FacetNode {
@@ -42,7 +43,7 @@ impl LibraryView {
             removable(format!("remove-tag-{}", tag_id.0), format!("#{}", tag.name), false, cx).on_click(
                 cx.listener(move |this, _, _, cx| {
                     let node = node.clone();
-                    this.change(cx, move |library| library.untag(&node, tag_id));
+                    this.edit(Edit::Tag, cx, move |library| library.untag(&node, tag_id));
                 }),
             )
         }));
@@ -100,7 +101,7 @@ impl LibraryView {
             let folder_id = folder.id;
             removable(format!("remove-folder-{}", folder_id.0), folder.name.clone(), false, cx).on_click(
                 cx.listener(move |this, _, _, cx| {
-                    this.change(cx, move |library| library.remove_from_folder(id, folder_id));
+                    this.edit(Edit::Folder, cx, move |library| library.remove_from_folder(id, folder_id));
                 }),
             )
         }));

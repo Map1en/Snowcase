@@ -6,7 +6,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Hit, PackageSummary, Snapshot, shown_name};
-use snowcase_core::library::find_moved;
+use snowcase_core::library::{Edit, find_moved};
 use snowcase_core::{BlobId, ItemId};
 
 use crate::i18n::tr;
@@ -118,7 +118,7 @@ impl LibraryView {
                                 .label(tr!(cx, "file.split"))
                                 .tooltip(tr!(cx, "file.split_tip"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.change(cx, move |library| library.split_file(id, blob));
+                                    this.edit(Edit::Split, cx, move |library| library.split_file(id, blob));
                                 })),
                         )
                     })
@@ -198,7 +198,7 @@ impl LibraryView {
                             .xsmall()
                             .label(tr!(cx, "action.merge_here"))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.change(cx, move |library| library.merge_items(id, other));
+                                this.edit(Edit::Merge, cx, move |library| library.merge_items(id, other));
                             })),
                     ),
             );

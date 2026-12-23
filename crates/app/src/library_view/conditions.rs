@@ -5,6 +5,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Condition, LicenseCondition, Rule, Snapshot};
 use snowcase_core::{ConditionId, ConditionKind};
+use snowcase_core::library::Edit;
 
 use crate::i18n::tr;
 use crate::library_view::*;
@@ -86,7 +87,7 @@ impl LibraryView {
         };
         let saved = self
             .store
-            .update(cx, |store, cx| store.change(cx, move |library| library.save_condition(draft.id, draft.kind, &name, rule)));
+            .update(cx, |store, cx| store.change(cx, move |library| library.undoable(Edit::Condition, |library| library.save_condition(draft.id, draft.kind, &name, rule))));
         cx.spawn_in(window, async move |this, cx| {
             let saved = saved.await.flatten();
             this.update_in(cx, |this, window, cx| {
@@ -127,7 +128,7 @@ impl LibraryView {
     fn delete_draft(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.draft.take().and_then(|draft| draft.id) {
             self.filter.conditions.retain(|active| *active != id);
-            self.change(cx, move |library| library.delete_condition(id));
+            self.edit(Edit::Condition, cx, move |library| library.delete_condition(id));
         }
         self.refresh(cx);
     }

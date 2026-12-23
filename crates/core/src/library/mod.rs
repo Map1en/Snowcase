@@ -16,6 +16,7 @@ mod lookup;
 mod pictures;
 mod places;
 mod scanning;
+mod undo;
 
 pub use backup::{Export, finish_export};
 pub use edit::{Picture, StorePage};
@@ -23,6 +24,7 @@ pub use jobs::{Done, Outcome, Task, Work, run};
 pub use places::{FoundAgain, LooseFile, below, check_loose, comparable, find_moved, share_found};
 pub use pictures::{NewPicture, folder_size, prepare_picture};
 pub use scanning::ScanReport;
+pub use undo::Edit;
 
 const MEDIA: &str = "media";
 const THUMBS: &str = "thumbs";
@@ -38,6 +40,7 @@ pub struct Library {
     archives: ArchiveCache,
     repaint: HashSet<PackageKey>,
     moved_roots: HashSet<RootId>,
+    steps: Vec<undo::Step>,
 }
 
 impl Library {
@@ -117,6 +120,7 @@ impl Library {
             archives: ArchiveCache::default(),
             repaint: HashSet::new(),
             moved_roots: HashSet::new(),
+            steps: Vec::new(),
         })
     }
 

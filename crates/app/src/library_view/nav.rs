@@ -6,7 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Scope, Snapshot};
 use snowcase_core::RootId;
-use snowcase_core::library::share_found;
+use snowcase_core::library::{Edit, share_found};
 use snowcase_core::ingest::scan::join;
 
 use crate::i18n::{self, tr};
@@ -176,7 +176,7 @@ impl LibraryView {
                     if this.filter.scope == Scope::Root(root) {
                         this.filter.scope = Scope::All;
                     }
-                    this.change(cx, move |library| library.remove_root(root));
+                    this.edit(Edit::Root, cx, move |library| library.remove_root(root));
                 })
                 .ok();
             }
@@ -381,7 +381,7 @@ impl LibraryView {
 
     pub(crate) fn add_folder(&mut self, cx: &mut Context<Self>) {
         let locale = i18n::locale(cx);
-        self.change(cx, move |library| {
+        self.edit(Edit::Folder, cx, move |library| {
             let taken: Vec<String> = library
                 .folder_tree()
                 .iter()

@@ -285,3 +285,25 @@ fn edits_made_during_a_restore_do_not_reach_the_restored_library(cx: &mut TestAp
 
     assert_eq!(tags(&store, id, cx), before);
 }
+
+#[gpui_kit::test]
+fn source_folders_added_during_a_scan_all_follow_unless_they_overlap(cx: &mut TestAppContext) {
+    let (first, second) = (fixtures::packages(1), fixtures::packages(2));
+    let inner = first.path().join("inner");
+    std::fs::create_dir(&inner).unwrap();
+    std::fs::write(inner.join("Lamp.unitypackage"), b"lamp").unwrap();
+    let Fixture { library, dir: _dir } = fixtures::empty();
+    let store = cx.new(|cx| LibraryStore::new(Ok(library), cx));
+
+    store.update(cx, |store, cx| {
+        for folder in [first.path().to_path_buf(), inner, second.path().to_path_buf()] {
+            store.scan(Some(folder), cx);
+        }
+    });
+    cx.run_until_parked();
+
+    store.read_with(cx, |store, _| {
+        assert!(!store.is_scanning());
+        assert_eq!(store.snapshot().unwrap().roots().len(), 2);
+    });
+}

@@ -1081,7 +1081,7 @@ fn disk_mode_follows_the_source_folders_as_they_come_and_go(cx: &mut TestAppCont
     click(window, ("remove-root", 1usize), cx);
     cx.simulate_prompt_answer("Remove source folder");
     assert_eq!(count(window, "disk-entry", cx), 2);
-    view.read_with(cx, |view, _| assert_eq!(view.disk.as_ref().unwrap().0.0, 2));
+    read(&view, cx, |view, library| assert_eq!(view.disk.as_ref().unwrap().0, library.roots()[0].0.id));
 }
 
 #[gpui_kit::test]
@@ -1424,4 +1424,34 @@ fn ticked_items_merge_into_the_largest_one_and_a_file_splits_off_again(cx: &mut 
     assert_eq!(count(window, "asset", cx), 3);
     assert!(!exists(window, ("split-file", 0usize), cx), "one file is left");
     read(&view, cx, |view, library| assert_eq!(library.files(view.selected.unwrap()).len(), 1));
+}
+
+#[gpui_kit::test]
+fn edits_are_undone_one_by_one_from_the_status_bar_or_the_keyboard(cx: &mut TestAppContext) {
+    let (Fixture { library, dir: _dir }, _assets) = fixtures::scanned(3);
+    let (window, view) = open_library(library, cx);
+    assert!(!exists(window, "undo", cx));
+    click(window, ("asset", 0usize), cx);
+    for tag in ["winter", "coat"] {
+        type_into(window, "tag-input", tag, cx);
+        press(window, "enter", cx);
+    }
+    let tags = |view: &Entity<LibraryView>, cx: &mut TestAppContext| read(view, cx, |_, library| library.tags().len());
+    assert_eq!(tags(&view, cx), 2);
+
+    type_into(window, "search", "Outfit", cx);
+    press(window, "ctrl-z", cx);
+    assert_eq!(tags(&view, cx), 2, "inside a text box the key belongs to the text");
+    click(window, "undo", cx);
+    assert_eq!(tags(&view, cx), 1);
+    click(window, "status-bar", cx);
+    press(window, "ctrl-z", cx);
+    assert_eq!(tags(&view, cx), 0);
+    assert!(!exists(window, "undo", cx));
+
+    click(window, ("remove-root", 1usize), cx);
+    cx.simulate_prompt_answer("Remove source folder");
+    assert_eq!(count(window, "asset", cx), 0);
+    click(window, "undo", cx);
+    read(&view, cx, |_, library| assert_eq!((library.items().len(), library.roots().len()), (3, 1)));
 }

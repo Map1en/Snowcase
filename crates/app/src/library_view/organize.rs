@@ -8,6 +8,7 @@ use gpui_kit::component::*;
 use gpui_kit::*;
 use snowcase_core::snapshot::item_node;
 use snowcase_core::{FacetNode, FolderId, ItemId};
+use snowcase_core::library::Edit;
 
 use crate::i18n::tr;
 use crate::library_view::grid::GRID_PADDING;
@@ -53,7 +54,7 @@ impl LibraryView {
         }
         let tagged = self.chosen.clone();
         let nodes: Vec<FacetNode> = tagged.iter().cloned().collect();
-        let written = self.store.update(cx, |store, cx| store.change(cx, move |library| library.tag_all(&nodes, &names)));
+        let written = self.store.update(cx, |store, cx| store.change(cx, move |library| library.undoable(Edit::Tag, |library| library.tag_all(&nodes, &names))));
         cx.spawn_in(window, async move |this, cx| {
             if written.await.is_some() {
                 this.update_in(cx, |this, window, cx| {
@@ -73,7 +74,7 @@ impl LibraryView {
         let filed = self.chosen.clone();
         let items: BTreeSet<ItemId> = filed.iter().map(|node| node.item_id).collect();
         let items: Vec<ItemId> = items.into_iter().collect();
-        let written = self.store.update(cx, |store, cx| store.change(cx, move |library| library.put_all_in_folder(&items, folder)));
+        let written = self.store.update(cx, |store, cx| store.change(cx, move |library| library.undoable(Edit::Folder, |library| library.put_all_in_folder(&items, folder))));
         cx.spawn(async move |this, cx| {
             if written.await.is_some() {
                 this.update(cx, |this, cx| {
@@ -111,7 +112,7 @@ impl LibraryView {
                 return;
             }
             this.update_in(cx, |this, window, cx| {
-                let merged = move |library: &mut Library| library.merge_all(into, &others);
+                let merged = move |library: &mut Library| library.undoable(Edit::Merge, |library| library.merge_all(into, &others));
                 this.store.update(cx, |store, cx| store.change_unless_restored(epoch, merged, cx)).detach();
                 this.chosen.clear();
                 this.select(Some(into), window, cx);

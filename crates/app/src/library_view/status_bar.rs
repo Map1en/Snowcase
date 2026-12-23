@@ -3,6 +3,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use snowcase_core::library::Edit;
 
 use crate::i18n::{self, tr};
 use crate::library_store::{Halt, LibraryStore, Stage};
@@ -189,6 +190,26 @@ impl LibraryView {
             .children(unsupported)
             .children(unread)
             .child(div().flex_1())
+            .children(store.snapshot().and_then(|library| library.last_edit()).map(|edit| {
+                let what = match edit {
+                    Edit::Tag => tr!(cx, "undo.tag"),
+                    Edit::Folder => tr!(cx, "undo.folder"),
+                    Edit::Attribute => tr!(cx, "undo.attribute"),
+                    Edit::Merge => tr!(cx, "undo.merge"),
+                    Edit::Split => tr!(cx, "undo.split"),
+                    Edit::Tags => tr!(cx, "undo.tags"),
+                    Edit::Condition => tr!(cx, "undo.condition"),
+                    Edit::Picture => tr!(cx, "undo.picture"),
+                    Edit::Booth => tr!(cx, "undo.booth"),
+                    Edit::Root => tr!(cx, "undo.root"),
+                };
+                Button::new("undo")
+                    .outline()
+                    .xsmall()
+                    .label(tr!(cx, "undo.label", what = what))
+                    .tooltip("Ctrl+Z")
+                    .on_click(cx.listener(|this, _, _, cx| this.undo(cx)))
+            }))
             .children(store.error().map(|error| {
                 div()
                     .text_color(theme.danger)

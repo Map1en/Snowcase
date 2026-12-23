@@ -58,11 +58,7 @@ impl Library {
         let media = self.store.load_media()?;
         Arc::make_mut(&mut self.snapshot).catalog.media = media;
         self.refresh_items(ids)?;
-        for media in unused {
-            if media.hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                std::fs::remove_file(media_path(&self.snapshot.media_dir, &media.hash, &media.mime)).ok();
-            }
-        }
+        self.discard_media(unused);
         Ok(())
     }
 
@@ -141,6 +137,8 @@ impl Library {
     }
 
     pub fn check_thumbs(&mut self) {
+        self.recover_media();
+        self.empty_old_trash();
         let folders = std::fs::read_dir(&self.snapshot.thumbs_dir).into_iter().flatten().flatten();
         let made: HashSet<String> = folders
             .flat_map(|folder| std::fs::read_dir(folder.path()).into_iter().flatten().flatten())

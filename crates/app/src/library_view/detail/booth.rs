@@ -7,6 +7,7 @@ use snowcase_booth as booth;
 use snowcase_core::snapshot::Snapshot;
 use snowcase_core::ItemId;
 use snowcase_core::lookup::Status;
+use snowcase_core::library::Edit;
 
 use crate::i18n::tr;
 use crate::library_view::*;
@@ -82,7 +83,7 @@ impl LibraryView {
                         .icon(IconName::Close)
                         .tooltip(tr!(cx, "booth.unlink"))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.change(cx, move |library| library.unlink_booth(id));
+                            this.edit(Edit::Booth, cx, move |library| library.unlink_booth(id));
                         })),
                 );
         }

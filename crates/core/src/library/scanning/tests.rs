@@ -419,3 +419,22 @@ fn copies_next_to_their_archive_in_one_folder_are_linked_also_for_files_already_
     fx.scan();
     assert_eq!(copies(&fx.library), 2);
 }
+
+#[test]
+fn deleting_an_archive_together_with_its_tagged_copy_does_not_break_the_scan() {
+    let mut fx = fixture();
+    outfit(fx.root());
+    fx.scan();
+    let item = fx.library.items()[0].id;
+    let archive = fx.library.files(item).iter().find(|file| file.file.file_name == "Outfit_v1.0.zip").unwrap().blob.id;
+    let part = FacetNode { item_id: item, blob_id: Some(archive), inner_path: Some("Outfit/Outfit.unitypackage!/Assets/a.prefab".into()) };
+    fx.library.tag(&part, "winter").unwrap();
+    fs::remove_file(fx.root().join("Outfit_v1.0.zip")).unwrap();
+    fs::remove_dir_all(fx.root().join("Outfit_v1.0")).unwrap();
+
+    let report = fx.scan();
+
+    assert_eq!((report.missing, report.removed_copies), (1, 2));
+    assert_eq!(fx.library.tags_on(&part)[0].name, "winter", "the tag waits with the missing archive");
+    fx.scan();
+}

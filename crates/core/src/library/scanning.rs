@@ -111,6 +111,8 @@ impl Library {
         }
 
         let moved_here = existing_root.is_some_and(|root| self.moved_roots.remove(&root));
+        let checked_crcs: HashMap<BlobId, i64> =
+            catalog.blobs.iter().filter_map(|blob| Some((blob.id, blob.crc32?))).collect();
         let mut touched: HashSet<ItemId> = HashSet::new();
         let report = self.store.transaction(|store| {
             let root_id = store.add_root(&root_text)?;
@@ -136,6 +138,7 @@ impl Library {
                     if let Some(now) = same.filter(|now| now.modified_ms != file.modified_ms) {
                         store.set_modified(by_path[file.rel_path.as_str()].id, now.modified_ms)?;
                         file.modified_ms = now.modified_ms;
+                        touch(&owners, by_path[file.rel_path.as_str()].blob_id, &mut touched);
                     }
                 }
             }
@@ -259,6 +262,14 @@ impl Library {
                     }
                 }
             }
+            let known_to_differ = |blob: BlobId, archive: &str, member: &str| {
+                let checked = checked_crcs.get(&blob).copied();
+                checked.is_some_and(|crc| {
+                    let entries = self.archives.get(&root.join(archive).to_string_lossy());
+                    let listed = entries.and_then(|entries| entries.iter().find(|entry| entry.path == member));
+                    listed.map(|entry| i64::from(entry.crc32)) != Some(crc)
+                })
+            };
             for file in plan.groups.iter().flat_map(|group| &group.files).filter(|file| !to_add.contains(file.rel_path.as_str())) {
                 let Some((archive, member)) = &file.extracted_from else {
                     continue;
@@ -266,10 +277,7 @@ impl Library {
                 let (Some(&blob_id), Some(&archive_blob)) = (path_blob.get(&file.rel_path), path_blob.get(archive)) else {
                     continue;
                 };
-                let entries = self.archives.get(&root.join(archive).to_string_lossy());
-                let listed = entries.and_then(|entries| entries.iter().find(|entry| entry.path == *member)).map(|entry| i64::from(entry.crc32));
-                let checked = catalog.blobs.iter().find(|blob| blob.id == blob_id).and_then(|blob| blob.crc32);
-                if checked.is_some_and(|crc| Some(crc) != listed) {
+                if known_to_differ(blob_id, archive, member) {
                     continue;
                 }
                 let in_archive = |item: ItemId| added_to.get(&archive_blob) == Some(&item) || owners.get(&archive_blob).is_some_and(|owned| owned.iter().any(|(owner, _)| *owner == item));
@@ -286,18 +294,20 @@ impl Library {
                 };
                 let same_item = added_to.get(&archive_blob) == Some(&item)
                     || owners.get(&archive_blob).is_some_and(|o| o.iter().any(|(i, _)| *i == item));
-                if same_item {
+                if same_item && !known_to_differ(blob_id, &archive, &member) {
                     store.set_extracted_from(item, blob_id, Some((archive_blob, &member)))?;
                 }
             }
 
             let mut lost_archives = HashSet::new();
+            let mut removed = HashSet::new();
             for k in gone {
                 let files = owners.get(&k.blob_id).map(Vec::as_slice).unwrap_or_default();
                 let elsewhere = locations_of.get(&k.blob_id).copied().unwrap_or(0) > 1;
                 if !elsewhere && !files.is_empty() && files.iter().all(|(_, from)| from.is_some()) {
                     for (item, _) in files {
                         store.remove_item_file(*item, k.blob_id)?;
+                        removed.insert(k.blob_id);
                         touched.insert(*item);
                     }
                     report.removed_copies += 1;
@@ -310,7 +320,7 @@ impl Library {
                     }
                 }
             }
-            for (blob_id, files) in &owners {
+            for (blob_id, files) in owners.iter().filter(|(blob, _)| !removed.contains(*blob)) {
                 for (item, from) in files {
                     let Some(archive) = from.filter(|archive| lost_archives.contains(archive) && !lost_archives.contains(blob_id)) else {
                         continue;

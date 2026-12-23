@@ -160,7 +160,7 @@ fn an_item_whose_folder_was_removed_and_added_again_is_looked_up_again() {
     library.remove_root(root).unwrap();
     library.scan_root(assets.path(), CodePage::Other).unwrap();
 
-    assert_eq!(id_of(&library, "Seashell"), seashell, "the id is used again");
+    assert_ne!(id_of(&library, "Seashell"), seashell, "an id is never used again");
     assert_eq!(library.pending_lookups().len(), 1);
 }
 

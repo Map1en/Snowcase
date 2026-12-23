@@ -474,11 +474,11 @@ tags.merge_confirm:
   ja: "%{count} 個のタグを #%{name} に統合しますか？"
   ko: "태그 %{count}개를 #%{name}(으)로 병합할까요?"
 tags.merge_detail:
-  en: Everything carrying the other tags gets this one, and the others are gone. This cannot be undone.
-  zh-CN: 打过其他标签的东西都改成这一个，其他标签会消失。不能撤销。
-  zh-TW: 打過其他標籤的東西都改成這一個，其他標籤會消失。不能復原。
-  ja: ほかのタグが付いたものはすべてこのタグになり、ほかのタグは消えます。元に戻せません。
-  ko: 다른 태그가 붙은 항목은 모두 이 태그로 바뀌고 다른 태그는 사라집니다. 되돌릴 수 없습니다.
+  en: Everything carrying the other tags gets this one, and the others are gone.
+  zh-CN: 打过其他标签的东西都改成这一个，其他标签会消失。
+  zh-TW: 打過其他標籤的東西都改成這一個，其他標籤會消失。
+  ja: ほかのタグが付いたものはすべてこのタグになり、ほかのタグは消えます。
+  ko: 다른 태그가 붙은 항목은 모두 이 태그로 바뀌고 다른 태그는 사라집니다.
 tags.delete_confirm:
   en: "Delete #%{name}?"
   zh-CN: "删除 #%{name} 吗？"
@@ -486,11 +486,11 @@ tags.delete_confirm:
   ja: "#%{name} を削除しますか？"
   ko: "#%{name}을(를) 삭제할까요?"
 tags.delete_detail:
-  en: "It is taken off %{count} items and their files. The items stay. This cannot be undone."
-  zh-CN: "会从 %{count} 件商品和它们的文件上去掉，商品不受影响。不能撤销。"
-  zh-TW: "會從 %{count} 件商品和它們的檔案上去掉，商品不受影響。不能復原。"
-  ja: "%{count} 件の商品とそのファイルから外れます。商品はそのままです。元に戻せません。"
-  ko: "상품 %{count}개와 그 파일에서 제거됩니다. 상품은 그대로입니다. 되돌릴 수 없습니다."
+  en: "It is taken off %{count} items and their files. The items stay."
+  zh-CN: "会从 %{count} 件商品和它们的文件上去掉，商品不受影响。"
+  zh-TW: "會從 %{count} 件商品和它們的檔案上去掉，商品不受影響。"
+  ja: "%{count} 件の商品とそのファイルから外れます。商品はそのままです。"
+  ko: "상품 %{count}개와 그 파일에서 제거됩니다. 상품은 그대로입니다."
 picture.none:
   en: No pictures yet
   zh-CN: 还没有图片
@@ -815,6 +815,78 @@ root.overlaps:
   zh-TW: 這個資料夾和另一個來源目錄重疊，沒有採用
   ja: 別のソースフォルダーと重なるため使えません
   ko: 다른 소스 폴더와 겹쳐 사용할 수 없습니다
+undo.label:
+  en: "Undo: %{what}"
+  zh-CN: "撤销：%{what}"
+  zh-TW: "復原：%{what}"
+  ja: "元に戻す：%{what}"
+  ko: "실행 취소: %{what}"
+undo.failed:
+  en: That can no longer be undone, too much has changed since
+  zh-CN: 这一步撤销不了了，之后的变化太多
+  zh-TW: 這一步復原不了了，之後的變化太多
+  ja: その後の変更が多いため元に戻せません
+  ko: 이후 변경이 많아 되돌릴 수 없습니다
+undo.tag:
+  en: tagging
+  zh-CN: 打标签
+  zh-TW: 打標籤
+  ja: タグ付け
+  ko: 태그 붙이기
+undo.folder:
+  en: collections
+  zh-CN: 收藏夹
+  zh-TW: 收藏夾
+  ja: コレクション
+  ko: 컬렉션
+undo.attribute:
+  en: attribute
+  zh-CN: 属性
+  zh-TW: 屬性
+  ja: 属性
+  ko: 속성
+undo.merge:
+  en: merging items
+  zh-CN: 合并商品
+  zh-TW: 合併商品
+  ja: 商品の統合
+  ko: 상품 병합
+undo.split:
+  en: splitting off a file
+  zh-CN: 拆出文件
+  zh-TW: 拆出檔案
+  ja: ファイルの分離
+  ko: 파일 분리
+undo.tags:
+  en: changing tags
+  zh-CN: 改动标签
+  zh-TW: 改動標籤
+  ja: タグの変更
+  ko: 태그 변경
+undo.condition:
+  en: saved condition
+  zh-CN: 常用条件
+  zh-TW: 常用條件
+  ja: よく使う条件
+  ko: 자주 쓰는 조건
+undo.picture:
+  en: pictures
+  zh-CN: 图片
+  zh-TW: 圖片
+  ja: 画像
+  ko: 이미지
+undo.booth:
+  en: BOOTH link
+  zh-CN: BOOTH 关联
+  zh-TW: BOOTH 關聯
+  ja: BOOTH リンク
+  ko: BOOTH 연결
+undo.root:
+  en: removing a source folder
+  zh-CN: 移除来源目录
+  zh-TW: 移除來源目錄
+  ja: ソースフォルダーの取り外し
+  ko: 소스 폴더 제거
 batch.all:
   en: Select all
   zh-CN: 全选这些

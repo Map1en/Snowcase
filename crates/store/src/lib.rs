@@ -1,5 +1,6 @@
 mod cache;
 mod model;
+mod undo;
 mod schema;
 
 use std::collections::HashSet;
@@ -104,6 +105,7 @@ impl Store {
             conn,
         };
         store.migrate()?;
+        undo::prepare(&mut store.conn)?;
         Ok(store)
     }
 

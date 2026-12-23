@@ -6,6 +6,7 @@ use snowcase_store::{Blob, BlobId, BlobLocation, Catalog, Facet, FacetKey, Facet
 
 use facts::facts_of;
 
+use crate::library::Edit;
 use crate::lookup::{Lookup, LookupState, LookupSummary, Status};
 
 mod conditions;
@@ -97,6 +98,7 @@ pub struct Snapshot {
     pub(crate) thumbs_dir: PathBuf,
     pub(crate) gallery_dir: PathBuf,
     pub(crate) gallery: Arc<HashMap<u64, Vec<GalleryPicture>>>,
+    pub(crate) last_edit: Option<Edit>,
     index: index::Index,
 }
 
@@ -116,6 +118,7 @@ impl Snapshot {
             thumbs_dir: PathBuf::new(),
             gallery_dir: PathBuf::new(),
             gallery: Arc::default(),
+            last_edit: None,
             index: index::Index::default(),
         }
     }
@@ -148,6 +151,10 @@ impl Snapshot {
         self.facts
             .extend(facts_of(&self.catalog, |id| ids.contains(&id)));
         self.reindex();
+    }
+
+    pub fn last_edit(&self) -> Option<Edit> {
+        self.last_edit
     }
 
     pub fn items(&self) -> &[Item] {

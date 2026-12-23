@@ -1,10 +1,11 @@
+use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use snowcase_formats::quick_fingerprint;
-use snowcase_store::{BlobId, LocationId, LocationState, RootId, StoreError};
+use snowcase_store::{BlobId, ItemId, LocationId, LocationState, RootId, StoreError};
 
 use super::Library;
 use crate::ingest::files::collect_files;
@@ -190,7 +191,7 @@ impl Library {
         if inside.is_empty() {
             return Ok(());
         }
-        let mut scanned = std::collections::HashMap::new();
+        let mut scanned = HashMap::new();
         for location in catalog.locations.iter().filter(|location| location.state == LocationState::Present) {
             if let Some(root) = location.root_id {
                 scanned.insert((root, comparable(&location.rel_path)), location.blob_id);
@@ -202,26 +203,49 @@ impl Library {
             .filter_map(|(loose, root, path)| Some((loose, *scanned.get(&(root, path))?)))
             .filter(|(loose, rooted)| size(*loose) == size(*rooted))
             .collect();
-        for (loose, rooted) in pairs {
-            let owners = |blob| self.snapshot.catalog.files.iter().filter(move |file| file.blob_id == blob).map(|file| file.item_id);
-            let (mine, others): (Vec<_>, Vec<_>) = (owners(loose).collect(), owners(rooted).collect());
-            let Some(&item) = mine.first() else {
-                continue;
-            };
-            for other in others.into_iter().filter(|other| *other != item) {
-                self.merge_items(item, other)?;
-            }
-            self.store.absorb_file(item, loose, rooted)?;
-            self.refresh_items(&mine)?;
+        if pairs.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        let mut owners: HashMap<BlobId, Vec<ItemId>> = HashMap::new();
+        for file in &catalog.files {
+            owners.entry(file.blob_id).or_default().push(file.item_id);
+        }
+        let mut merged: HashMap<ItemId, ItemId> = HashMap::new();
+        let mut touched: BTreeSet<ItemId> = BTreeSet::new();
+        let mut unused = Vec::new();
+        self.store.transaction(|store| {
+            for (loose, rooted) in pairs {
+                let now = |blob: BlobId, merged: &HashMap<ItemId, ItemId>| -> Vec<ItemId> {
+                    let current = |mut item: ItemId| {
+                        while let Some(into) = merged.get(&item) {
+                            item = *into;
+                        }
+                        item
+                    };
+                    owners.get(&blob).into_iter().flatten().map(|item| current(*item)).collect()
+                };
+                let Some(&item) = now(loose, &merged).first() else {
+                    continue;
+                };
+                for other in now(rooted, &merged) {
+                    if other != item && merged.insert(other, item).is_none() {
+                        unused.extend(store.merge_items(item, other)?);
+                        touched.insert(other);
+                    }
+                }
+                store.absorb_file(item, loose, rooted)?;
+                touched.insert(item);
+            }
+            Ok(())
+        })?;
+        self.pictures_changed(&touched.into_iter().collect::<Vec<_>>(), &unused)
     }
 
     fn refresh_locations(&mut self, changed: Vec<LocationId>) -> Result<(), StoreError> {
         let catalog = &self.snapshot.catalog;
         let blobs: Vec<BlobId> =
             catalog.locations.iter().filter(|location| changed.contains(&location.id)).map(|location| location.blob_id).collect();
-        let items: std::collections::BTreeSet<_> =
+        let items: BTreeSet<_> =
             catalog.files.iter().filter(|file| blobs.contains(&file.blob_id)).map(|file| file.item_id).collect();
         self.refresh_items(&items.into_iter().collect::<Vec<_>>())
     }

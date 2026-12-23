@@ -4,7 +4,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use snowcase_core::library::{NewPicture, prepare_picture};
+use snowcase_core::library::{Edit, NewPicture, prepare_picture};
 use snowcase_core::snapshot::{ItemPicture, PictureSource, Snapshot};
 use snowcase_core::{ImageOrigin, ItemId};
 
@@ -126,9 +126,11 @@ impl LibraryView {
             let read = read.await;
             this.update(cx, |this, cx| match read {
                 Ok(picture) => {
-                    let write = move |library: &mut Library| match as_cover {
-                        true => library.choose_cover(item, &picture, origin),
-                        false => library.keep_picture(item, &picture.full, origin),
+                    let write = move |library: &mut Library| {
+                        library.undoable(Edit::Picture, |library| match as_cover {
+                            true => library.choose_cover(item, &picture, origin),
+                            false => library.keep_picture(item, &picture.full, origin),
+                        })
                     };
                     this.store.update(cx, |store, cx| store.change_unless_restored(epoch, write, cx)).detach();
                 }
@@ -146,7 +148,7 @@ impl LibraryView {
 
     fn remove_shown_picture(&mut self, cx: &mut Context<Self>) {
         if let Some((item, ItemPicture { source: PictureSource::Kept { hash, .. }, .. })) = self.shown_picture() {
-            self.change(cx, move |library| library.remove_picture(item, &hash));
+            self.edit(Edit::Picture, cx, move |library| library.remove_picture(item, &hash));
         }
     }
 
@@ -165,7 +167,7 @@ impl LibraryView {
                     viewer.unreadable = bad.len();
                 }
                 if !good.is_empty() {
-                    let write = move |library: &mut Library| library.add_pictures(item, &good);
+                    let write = move |library: &mut Library| library.undoable(Edit::Picture, |library| library.add_pictures(item, &good));
                     this.store.update(cx, |store, cx| store.change_unless_restored(epoch, write, cx)).detach();
                 }
                 cx.notify();

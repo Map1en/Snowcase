@@ -6,7 +6,7 @@ use futures::channel::oneshot;
 use gpui_kit::*;
 use snowcase_booth::{self as booth, Card, FetchError, Fetched, Listing};
 use snowcase_core::{ItemId, StoreError};
-use snowcase_core::library::{Library, Picture, StorePage};
+use snowcase_core::library::{Edit, Library, Picture, StorePage};
 use snowcase_core::lookup::{DAILY_REQUESTS, Lookup, LookupResult, Next, RETRIES, Status, Throttle};
 
 use super::LibraryStore;
@@ -122,7 +122,7 @@ impl LibraryStore {
             let (page, cover, small) = fetched.await?;
             let written = this
                 .update(cx, |this, cx| {
-                    this.change_unless_restored(epoch, move |library| library.link_booth(id, &page, cover.as_ref(), small.as_ref()), cx)
+                    this.change_unless_restored(epoch, move |library| library.undoable(Edit::Booth, |library| library.link_booth(id, &page, cover.as_ref(), small.as_ref())), cx)
                 })
                 .map_err(|error| error.to_string())?;
             written.await.ok_or_else(|| "the library could not be written".to_owned())
