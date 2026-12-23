@@ -113,7 +113,7 @@ impl Library {
                 .collect(),
         );
         let lookups = lookups.into_iter().filter_map(lookup::restore);
-        let current = lookups.filter(|(id, state)| snapshot.item(*id).is_some_and(|item| item.title == state.title)).collect();
+        let current = lookups.filter(|(id, state)| snapshot.item(*id).is_some_and(|item| state.title.lines().next() == Some(item.title.as_str()))).collect();
         snapshot.lookups = Arc::new(current);
         Ok(Self {
             dir: dir.to_path_buf(),

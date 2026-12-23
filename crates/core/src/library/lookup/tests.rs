@@ -62,7 +62,10 @@ fn only_unlinked_items_with_a_usable_name_are_looked_up_once_until_their_title_c
 
     let pending = library.pending_lookups();
     assert_eq!(pending.iter().map(|lookup| lookup.item_id).collect::<Vec<_>>(), [seashell, moon], "newest first");
-    assert_eq!(pending[1].query.as_deref(), Some("Marble Evening"));
+    assert_eq!(pending[1].queries, ["Marble Evening"]);
+    let cards = |shops: [&str; 2]| shops.map(|shop| Card { id: 1, name: String::new(), shop: shop.into() }).to_vec();
+    let lookup = Lookup { shop: Some("[sample-farm]".into()), ..pending[1].clone() };
+    assert_eq!(lookup.same_shop_first(cards(["Other", "Sample Farm"])), cards(["Sample Farm", "Other"]));
     assert!(pending[0].confirms(&listing(1, &["Seashell_v1.0.2.zip"])));
     assert!(!pending[0].confirms(&listing(1, &["Other.zip"])));
 
@@ -223,6 +226,8 @@ fn a_shortcut_found_while_reading_details_sends_the_item_back_with_its_booth_id(
     let again = library.pending_lookups();
     assert_eq!(again.iter().map(|lookup| (lookup.item_id, lookup.hint)).collect::<Vec<_>>(), [(item, Some(3087170))]);
     assert!(library.pending_contents().is_empty(), "the shortcut is read only once");
+    library.apply_lookup(again[0].clone(), LookupResult::NotFound).unwrap();
+    assert!(library.pending_lookups().is_empty(), "a shortcut to something else is tried once");
 }
 
 #[test]

@@ -361,9 +361,11 @@ async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAc
                 (later, rank.get(&lookup.item_id).copied().unwrap_or(usize::MAX), *ix)
             })
             .unwrap_or(0);
-        let lookup = pending.remove(next);
+        let mut lookup = pending.remove(next);
         let wanted = this.update(cx, |this, cx| {
-            let wanted = this.snapshot().is_some_and(|library| library.still_wants(&lookup));
+            let now = this.snapshot().and_then(|library| library.pending_lookups().into_iter().find(|now| now.item_id == lookup.item_id));
+            let wanted = now.is_some();
+            lookup = now.unwrap_or(lookup.clone());
             if !wanted {
                 this.lookups.asked.retain(|asked| *asked != lookup.item_id);
                 this.lookups.progress.total -= 1;
@@ -520,8 +522,7 @@ async fn search(session: &mut Session, query: &str, cx: &mut AsyncApp) -> Result
         return Ok(known.clone());
     }
     let page = request(session, booth::search_url(query), cx).await?;
-    let mut cards = booth::parse_search(&String::from_utf8_lossy(&page));
-    cards.truncate(CANDIDATES);
+    let cards = booth::parse_search(&String::from_utf8_lossy(&page));
     session.searches.insert(key, cards.clone());
     Ok(cards)
 }
@@ -562,23 +563,28 @@ async fn look_up(session: &mut Session, lookup: &Lookup, cx: &mut AsyncApp) -> R
     if !lookup.others.is_empty() {
         return compare_others(session, lookup, cx).await;
     }
-    let (found, cards) = match (lookup.hint, &lookup.query) {
-        (Some(hint), _) => {
-            let found = listing(session, hint, cx).await?;
-            let card = Card { id: found.item.id, name: found.item.name.clone(), shop: found.item.shop.clone() };
-            (found, vec![card])
+    if let Some(hint) = lookup.hint {
+        match listing(session, hint, cx).await {
+            Ok(found) if lookup.confirms(&found) => return confirmed(session, found, cx).await,
+            Err(halt @ Failure::Halt(..)) => return Err(halt),
+            _ => {}
         }
-        (None, Some(query)) => {
-            let cards = search(session, query, cx).await?;
-            let Some(first) = cards.first() else {
-                return Ok(LookupResult::NotFound);
-            };
-            (listing(session, first.id, cx).await?, cards)
-        }
-        (None, None) => return Ok(LookupResult::NotFound),
-    };
-    if !lookup.confirms(&found) {
-        return Ok(LookupResult::Candidates(cards));
     }
-    confirmed(session, found, cx).await
+    let mut cards: Vec<Card> = Vec::new();
+    for query in &lookup.queries {
+        let mut found = lookup.same_shop_first(search(session, query, cx).await?);
+        found.truncate(CANDIDATES);
+        let Some(first) = found.first() else {
+            continue;
+        };
+        let first = listing(session, first.id, cx).await?;
+        if lookup.confirms(&first) {
+            return confirmed(session, first, cx).await;
+        }
+        cards = if cards.is_empty() { found } else { [&cards[..1], &found[..1], &cards[1..]].concat() };
+    }
+    let mut seen = HashSet::new();
+    cards.retain(|card| seen.insert(card.id));
+    cards.truncate(CANDIDATES);
+    Ok(if cards.is_empty() { LookupResult::NotFound } else { LookupResult::Candidates(cards) })
 }

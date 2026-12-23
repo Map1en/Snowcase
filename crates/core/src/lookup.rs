@@ -8,7 +8,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::library::Picture;
 
-pub const RULES: i32 = 1;
+pub const RULES: i32 = 2;
 pub const DAILY_REQUESTS: i32 = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,13 +61,24 @@ pub struct LookupSummary {
 pub struct Lookup {
     pub item_id: ItemId,
     pub title: String,
-    pub query: Option<String>,
+    pub queries: Vec<String>,
+    pub shop: Option<String>,
     pub hint: Option<u64>,
     pub files: Vec<String>,
     pub others: Vec<Card>,
 }
 
 impl Lookup {
+    pub fn key(&self) -> String {
+        format!("{}\n{}\n{}", self.title, self.queries.join("\n"), self.hint.unwrap_or_default())
+    }
+
+    pub fn same_shop_first(&self, mut cards: Vec<Card>) -> Vec<Card> {
+        let own = self.shop.as_deref().map(loose).filter(|shop| !shop.is_empty());
+        cards.sort_by_key(|card| own.as_ref() != Some(&loose(&card.shop)));
+        cards
+    }
+
     pub fn confirms(&self, listing: &Listing) -> bool {
         listing.files.iter().any(|remote| self.files.iter().any(|local| same_download(local, remote)))
     }

@@ -56,15 +56,16 @@ fn a_listing_carries_every_picture_and_every_download_name() {
 }
 
 #[test]
-fn search_results_give_each_card_id_name_and_shop() {
-    let html = r#"<ul><li class="item-card l-card " data-product-brand="sample" data-product-category="209" data-product-id="2345678" data-product-name="Salt &amp; Pepper &quot;Dress&quot;" data-product-price="100"><div></div></li>
+fn search_results_give_each_card_id_name_and_shop_without_the_suggestions_booth_adds() {
+    let html = r#"<ul><li class="item-card l-card " data-product-brand="sample" data-product-category="209" data-product-id="2345678" data-product-name="Salt &amp; Pepper &quot;Dress&quot;" data-product-price="100"><div class="item-card__shop-name">Sample &amp; Co</div></li>
         <li class="item-card l-card " data-product-brand="other" data-product-id="12" data-product-name="Second"></li>
+        <li class="item-card l-card " data-product-brand="x" data-product-id="13" data-product-list="from market_search_search via no_result_suggest_multiline to market_item" data-product-name="Unrelated"></li>
         <li class="item-card l-card " data-product-name="no id"></li></ul>"#;
 
     assert_eq!(
         parse_search(html),
         [
-            Card { id: 2345678, name: "Salt & Pepper \"Dress\"".into(), shop: "eden".into() },
+            Card { id: 2345678, name: "Salt & Pepper \"Dress\"".into(), shop: "Sample & Co".into() },
             Card { id: 12, name: "Second".into(), shop: "other".into() },
         ]
     );

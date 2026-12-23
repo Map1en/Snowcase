@@ -128,10 +128,12 @@ pub fn parse_listing(json: &str) -> Result<Listing, String> {
 }
 
 static CARD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"<li class="item-card[^"]*"([^>]*)>"#).unwrap());
+static SHOP_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"item-card__shop-name">([^<]*)<"#).unwrap());
 static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"data-product-(id|name|brand)="([^"]*)""#).unwrap());
 
 pub fn parse_search(html: &str) -> Vec<Card> {
     CARD.captures_iter(html)
+        .filter(|card| !card[1].contains("no_result_suggest"))
         .filter_map(|card| {
             let (mut id, mut name, mut shop) = (None, String::new(), String::new());
             for attribute in ATTRIBUTE.captures_iter(&card[1]) {
@@ -141,6 +143,11 @@ pub fn parse_search(html: &str) -> Vec<Card> {
                     "name" => name = value,
                     _ => shop = value,
                 }
+            }
+            let rest = &html[card.get(0)?.end()..];
+            let rest = rest.split("<li class=\"item-card").next()?;
+            if let Some(shown) = SHOP_NAME.captures(rest) {
+                shop = unescape(&shown[1]);
             }
             Some(Card { id: id?, name, shop })
         })

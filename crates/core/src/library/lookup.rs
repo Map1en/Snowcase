@@ -4,6 +4,7 @@ use std::sync::Arc;
 use snowcase_store::{ItemId, LinkedBy, StoreError, StoreKind, StoredLookup};
 
 use super::{Library, StorePage};
+use crate::snapshot::Snapshot;
 use crate::lookup::{Lookup, LookupResult, LookupState, RULES, Status, query_of};
 
 pub(super) fn restore(stored: StoredLookup) -> Option<(ItemId, LookupState)> {
@@ -16,7 +17,7 @@ pub(super) fn restore(stored: StoredLookup) -> Option<(ItemId, LookupState)> {
     Some((ItemId(stored.item_id), LookupState { title: stored.title, rules: stored.rules, status, candidates }))
 }
 
-impl Library {
+impl Snapshot {
     pub fn pending_lookups(&self) -> Vec<Lookup> {
         let decided: HashSet<ItemId> = self
             .catalog
@@ -37,28 +38,35 @@ impl Library {
             .filter_map(|item| {
                 let files = self.item_files(item.id);
                 let hint = files.iter().find_map(|file| hints.get(self.fingerprint(file.blob_id)?).copied());
-                let query = query_of(&item.title);
-                if query.is_none() && hint.is_none() {
+                let folder = self.package_roots(item.id).into_iter().min().and_then(|root| root.split('/').nth(2));
+                let mut queries: Vec<String> = [Some(item.title.as_str()), folder].into_iter().flatten().filter_map(query_of).collect();
+                queries.dedup();
+                if queries.is_empty() && hint.is_none() {
                     return None;
                 }
-                let mut others = Vec::new();
+                let mut lookup = Lookup {
+                    item_id: item.id,
+                    title: item.title.clone(),
+                    queries,
+                    shop: self.facts(item.id).and_then(|facts| facts.shop.clone()),
+                    hint,
+                    files: Vec::new(),
+                    others: Vec::new(),
+                };
                 if let Some(state) = self.lookups.get(&item.id) {
-                    let fresh = state.title == item.title && state.rules == RULES;
+                    let fresh = state.title == lookup.key() && state.rules == RULES;
                     let settled = match state.status {
                         Status::Failed | Status::Confirmed => false,
-                        Status::Candidates | Status::Compared | Status::NotFound => {
-                            hint.is_none_or(|hint| state.candidates.iter().any(|card| card.id == hint))
-                        }
-                        Status::NeedsLogin | Status::Gone => true,
+                        _ => true,
                     };
                     if fresh && settled {
                         if state.status != Status::Candidates || state.candidates.len() < 2 {
                             return None;
                         }
-                        others = state.candidates.clone();
+                        lookup.others = state.candidates.clone();
                     }
                 }
-                let files = files
+                lookup.files = files
                     .iter()
                     .flat_map(|file| {
                         [Some(&file.file_name), file.display_name.as_ref(), file.extracted_from_path.as_ref()]
@@ -66,11 +74,13 @@ impl Library {
                     .flatten()
                     .cloned()
                     .collect();
-                Some(Lookup { item_id: item.id, title: item.title.clone(), query, hint, files, others })
+                Some(lookup)
             })
             .collect()
     }
+}
 
+impl Library {
     pub fn apply_lookup(&mut self, lookup: Lookup, result: LookupResult) -> Result<bool, StoreError> {
         let id = lookup.item_id;
         if !self.still_wants(&lookup) {
@@ -90,13 +100,13 @@ impl Library {
         };
         self.cache.save_lookup(&StoredLookup {
             item_id: id.0,
-            title: lookup.title.clone(),
+            title: lookup.key(),
             rules: RULES,
             status: status.as_str().to_owned(),
             candidates: (!candidates.is_empty()).then(|| serde_json::to_string(&candidates).unwrap_or_default()),
         })?;
         Arc::make_mut(&mut Arc::make_mut(&mut self.snapshot).lookups)
-            .insert(id, LookupState { title: lookup.title, rules: RULES, status, candidates });
+            .insert(id, LookupState { title: lookup.key(), rules: RULES, status, candidates });
         Ok(linked)
     }
 
