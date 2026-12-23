@@ -148,6 +148,7 @@ impl Library {
             LookupResult::Confirmed { listing, cover, small } => {
                 let page = StorePage::new(&listing.item, &listing.images);
                 self.link_store(id, &page, cover.as_ref(), small.as_ref(), LinkedBy::Auto)?;
+                self.keep_page(&listing.page).ok();
                 self.refresh_items(&[id])?;
                 Vec::new()
             }

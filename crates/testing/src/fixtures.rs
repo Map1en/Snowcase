@@ -290,7 +290,8 @@ pub fn booth_site(query: &str, download: &str) -> Vec<(String, Vec<u8>)> {
         r#"{{"id": {BOOTH_ID}, "name": "{query} (BOOTH)", "url": "https://shop.booth.pm/items/{BOOTH_ID}",
             "shop": {{"name": "Booth Shop", "subdomain": "shop"}},
             "images": [{{"original": "{BOOTH_PICTURE}"}}, {{"original": "{SECOND_PICTURE}"}}, {{"original": "{THIRD_PICTURE}"}}],
-            "variations": [{{"downloadables": [{{"name": "{download}"}}]}}]}}"#
+            "description": "Comes with {query}.", "tags": [{{"name": "VRChat"}}], "category": {{"name": "3D"}},
+            "variations": [{{"name": "Full set", "price": 1200, "downloadables": [{{"name": "{download}"}}]}}]}}"#
     );
     vec![
         (snowcase_booth::search_url(query), search.into_bytes()),

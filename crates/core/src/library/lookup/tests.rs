@@ -2,7 +2,7 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 
-use snowcase_booth::{BoothItem, Card, Listing};
+use snowcase_booth::{BoothItem, Card, ListedPage, Listing};
 use zip::write::SimpleFileOptions;
 
 use super::*;
@@ -35,6 +35,7 @@ fn id_of(library: &Library, title: &str) -> ItemId {
 
 fn listing(id: u64, files: &[&str]) -> Listing {
     Listing {
+        page: ListedPage { id, description: format!("About {id}"), ..ListedPage::default() },
         item: BoothItem {
             id,
             name: format!("Item {id}"),

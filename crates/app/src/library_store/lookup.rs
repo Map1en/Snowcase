@@ -54,6 +54,7 @@ pub struct LookupProgress {
     pub done: usize,
     pub total: usize,
     pub linked: usize,
+    pub pages_left: usize,
     pub halted: Option<Halt>,
     pub finished: bool,
 }
@@ -69,6 +70,7 @@ pub(super) struct Lookups {
     fresh: Vec<ItemId>,
     again: bool,
     failed: HashSet<ItemId>,
+    unread: HashSet<u64>,
     wake: Option<oneshot::Sender<()>>,
     resume_at: Option<SystemTime>,
     task: Option<Task<()>>,
@@ -80,6 +82,7 @@ impl Lookups {
         self.wake = None;
         self.again = false;
         self.failed.clear();
+        self.unread.clear();
         self.progress = LookupProgress::default();
     }
 }
@@ -120,17 +123,20 @@ impl LibraryStore {
             return Task::ready(Err("BOOTH is not available".to_owned()));
         };
         let fetched = cx.background_spawn(async move {
-            let page = (access.fetch)(&booth::listing_url(booth_id), false).map_err(|error| error.to_string())?;
-            let listing = booth::parse_listing(&String::from_utf8_lossy(&page.bytes))?;
+            let listing = read_listing(&access.fetch, booth_id)?;
             let (cover, small) = cover_pictures(&access.fetch, &listing.images)?;
-            Ok::<_, String>((StorePage::new(&listing.item, &listing.images), cover, small))
+            Ok::<_, String>((StorePage::new(&listing.item, &listing.images), listing.page, cover, small))
         });
         let epoch = self.epoch;
         cx.spawn(async move |this, cx| {
-            let (page, cover, small) = fetched.await?;
+            let (page, listed, cover, small) = fetched.await?;
             let written = this
                 .update(cx, |this, cx| {
-                    this.change_unless_restored(epoch, move |library| library.undoable(Edit::Booth, |library| library.link_booth(id, &page, cover.as_ref(), small.as_ref())), cx)
+                    let link = move |library: &mut Library| {
+                        library.keep_page(&listed).ok();
+                        library.undoable(Edit::Booth, |library| library.link_booth(id, &page, cover.as_ref(), small.as_ref()))
+                    };
+                    this.change_unless_restored(epoch, link, cx)
                 })
                 .map_err(|error| error.to_string())?;
             written.await.ok_or_else(|| "the library could not be written".to_owned())
@@ -142,11 +148,20 @@ impl LibraryStore {
         let (Some(access), Some(page)) = (self.lookups.access.clone(), page) else {
             return Task::ready(Err("BOOTH is not available".to_owned()));
         };
-        let fetched = cx.background_spawn(async move {
-            let page = (access.fetch)(&booth::listing_url(page), false).map_err(|error| error.to_string())?;
-            Ok::<_, String>(booth::parse_listing(&String::from_utf8_lossy(&page.bytes))?.images)
-        });
-        self.write_fetched(fetched, move |library, urls| library.remember_gallery(id, &urls), cx)
+        let fetched = cx.background_spawn(async move { read_listing(&access.fetch, page) });
+        let keep = move |library: &mut Library, listing: Listing| {
+            library.keep_page(&listing.page).ok();
+            library.remember_gallery(id, &listing.images)
+        };
+        self.write_fetched(fetched, keep, cx)
+    }
+
+    pub fn keep_page_again(&mut self, product: u64, cx: &mut Context<Self>) -> Task<Result<bool, String>> {
+        let Some(access) = self.lookups.access.clone() else {
+            return Task::ready(Err("BOOTH is not available".to_owned()));
+        };
+        let fetched = cx.background_spawn(async move { read_listing(&access.fetch, product) });
+        self.write_fetched(fetched, |library, listing| library.keep_page(&listing.page), cx)
     }
 
     pub fn fetch_gallery_picture(&mut self, id: ItemId, url: String, cx: &mut Context<Self>) -> Task<Result<(), String>> {
@@ -158,12 +173,12 @@ impl LibraryStore {
         self.write_fetched(fetched, move |library, picture| library.gallery_fetched(id, &url, picture.as_ref()), cx)
     }
 
-    fn write_fetched<T: Send + 'static>(
+    fn write_fetched<T: Send + 'static, W: Send + 'static>(
         &mut self,
         fetched: Task<Result<T, String>>,
-        write: impl FnOnce(&mut Library, T) -> Result<(), StoreError> + Send + 'static,
+        write: impl FnOnce(&mut Library, T) -> Result<W, StoreError> + Send + 'static,
         cx: &mut Context<Self>,
-    ) -> Task<Result<(), String>> {
+    ) -> Task<Result<W, String>> {
         let epoch = self.epoch;
         cx.spawn(async move |this, cx| {
             let fetched = fetched.await?;
@@ -248,6 +263,14 @@ impl LibraryStore {
             wake.send(()).ok();
         }
         cx.notify();
+    }
+
+    fn halt_lookups(&mut self, halt: Halt, until: SystemTime) {
+        if halt == Halt::Offline {
+            self.lookups.failed.clear();
+        }
+        self.lookups.progress.halted = Some(halt);
+        self.lookups.resume_at = Some(until);
     }
 
     pub fn start_lookup(&mut self, cx: &mut Context<Self>) {
@@ -343,7 +366,17 @@ async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAc
             }
         })
         .ok();
-        if pending.is_empty() {
+        let without_page = this.read_with(cx, |this, _| {
+            let products = this.snapshot().filter(|_| pending.is_empty() && !this.lookups.manual).map(|library| library.products_without_page());
+            products.unwrap_or_default().into_iter().filter(|product| !this.lookups.unread.contains(product)).collect::<Vec<_>>()
+        });
+        let without_page = without_page.unwrap_or_default();
+        this.update(cx, |this, cx| {
+            this.lookups.progress.pages_left = without_page.len();
+            cx.notify();
+        })
+        .ok();
+        if pending.is_empty() && without_page.is_empty() {
             return;
         }
         let paused = this.update(cx, |this, _| {
@@ -358,6 +391,36 @@ async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAc
         };
         if let Some(waiting) = paused {
             waiting.await.ok();
+            continue;
+        }
+        if let Some(product) = without_page.first().copied() {
+            if this.read_with(cx, |this, _| this.lookups.again).unwrap_or(true) {
+                return;
+            }
+            let read = listing(&mut session, product, cx).await;
+            let (kept, halted) = match this.update(cx, |this, cx| match read {
+                Err(Failure::Halt(halt, until)) => {
+                    this.halt_lookups(halt, until);
+                    let stop = move |library: &mut Library| if halt == Halt::Offline { Ok(()) } else { library.stop_lookups(until) };
+                    (this.change(cx, stop), true)
+                }
+                read => {
+                    this.lookups.unread.insert(product);
+                    let keep = move |library: &mut Library| match read {
+                        Ok(listing) => library.keep_page(&listing.page).map(|_| ()),
+                        Err(Failure::Skip(Status::Gone)) => library.note_missing_page(product),
+                        Err(_) => Ok(()),
+                    };
+                    (this.change(cx, keep), false)
+                }
+            }) {
+                Ok(kept) => kept,
+                Err(_) => return,
+            };
+            kept.await;
+            if halted {
+                return;
+            }
             continue;
         }
         let first = this.update(cx, |this, _| {
@@ -427,14 +490,10 @@ async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAc
         };
         let stop = this
             .update(cx, |this, cx| {
-                let lookups = &mut this.lookups;
                 if let Some((halt, until)) = halt {
-                    if halt == Halt::Offline {
-                        lookups.failed.clear();
-                    }
-                    lookups.progress.halted = Some(halt);
-                    lookups.resume_at = Some(until);
+                    this.halt_lookups(halt, until);
                 } else {
+                    let lookups = &mut this.lookups;
                     lookups.progress.done += 1;
                     lookups.progress.total += more;
                     lookups.progress.linked += usize::from(linked);
@@ -483,6 +542,11 @@ async fn request(session: &mut Session, url: String, cx: &mut AsyncApp) -> Resul
         }
     }
     Err(Failure::Skip(Status::Failed))
+}
+
+fn read_listing(fetch: &Fetch, product: u64) -> Result<Listing, String> {
+    let page = fetch(&booth::listing_url(product), false).map_err(|error| error.to_string())?;
+    booth::parse_listing(&String::from_utf8_lossy(&page.bytes))
 }
 
 fn fetch_picture(fetch: &Fetch, url: &str) -> Result<Option<Picture>, String> {

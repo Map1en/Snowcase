@@ -964,6 +964,17 @@ fn after_scanning_an_item_whose_download_matches_on_booth_is_linked_with_both_co
         assert_eq!(std::fs::read(library.cover_small_path(id).unwrap()).unwrap(), b"small picture");
     });
     assert!(!exists(window, "lookup-progress", cx));
+
+    click(window, ("asset", 0usize), cx);
+    click(window, "kept-page", cx);
+    assert!(exists(window, "page-text", cx) && !exists(window, "page-note", cx));
+    read(&view, cx, |view, _| {
+        let page = &view.page.as_ref().unwrap().pages[0].page;
+        assert_eq!((page.description.as_str(), page.variations[0].price), ("Comes with Hair.", Some(1200)));
+    });
+    click(window, "keep-page-again", cx);
+    assert!(exists(window, "page-note", cx));
+    read(&view, cx, |view, _| assert_eq!(view.page.as_ref().unwrap().pages.len(), 1, "the same page is kept once"));
 }
 
 #[gpui_kit::test]
@@ -1660,4 +1671,44 @@ fn a_package_inside_a_zip_is_handed_to_unity_for_the_chosen_project(cx: &mut Tes
     view.read_with(cx, |view, _| assert_eq!(view.importing.as_ref().unwrap().result, Some(Err(NotImported::OtherEditor))));
     click(window, ("import", 0usize), cx);
     assert!(!exists(window, "import-note", cx));
+}
+
+#[gpui_kit::test]
+fn pages_of_items_linked_earlier_are_kept_once_and_a_page_that_is_gone_is_not_asked_for_again(cx: &mut TestAppContext) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use snowcase_booth::{BoothItem, FetchError, Fetched};
+    use snowcase_core::library::StorePage;
+
+    let (Fixture { mut library, dir }, _assets) = fixtures::licensed();
+    let site: std::collections::HashMap<String, Vec<u8>> = fixtures::booth_site("Hair", "Other.zip").into_iter().collect();
+    let link = |library: &mut Library, product: u64| {
+        let item = BoothItem { id: product, name: "Hair".into(), shop: "Shop".into(), url: format!("https://shop.booth.pm/items/{product}") };
+        library.link_booth(library.items()[0].id, &StorePage::new(&item, &[]), None, None).unwrap();
+    };
+    link(&mut library, fixtures::BOOTH_ID);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let fetch = |asked: &Arc<AtomicUsize>| {
+        let (site, asked) = (site.clone(), asked.clone());
+        move |url: &str, _: bool| {
+            asked.fetch_add(1, Ordering::SeqCst);
+            match site.get(url) {
+                Some(bytes) => Ok(Fetched { bytes: bytes.clone(), mime: "text/html".into() }),
+                None => Err(FetchError::Status { code: 404, retry_after: None }),
+            }
+        }
+    };
+    let (window, view) = open_with_fetch(library, fetch(&asked), cx);
+    assert_eq!(count(window, "asset", cx), 1);
+    read(&view, cx, |_, library| assert_eq!(library.kept_pages(fixtures::BOOTH_ID).len(), 1));
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+
+    let mut library = Library::open(dir.path()).unwrap();
+    link(&mut library, 5);
+    let (window, view) = open_with_fetch(library, fetch(&asked), cx);
+    assert_eq!(count(window, "asset", cx), 1);
+    click(window, "rescan", cx);
+    read(&view, cx, |_, library| assert!(library.has_page(5) && library.kept_pages(5).is_empty()));
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
 }

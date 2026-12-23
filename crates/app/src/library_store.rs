@@ -168,6 +168,10 @@ impl LibraryStore {
         self.snapshot.as_deref()
     }
 
+    pub fn shared_snapshot(&self) -> Option<Arc<Snapshot>> {
+        self.snapshot.clone()
+    }
+
     pub fn error(&self) -> Option<&StoreError> {
         self.error.as_ref()
     }

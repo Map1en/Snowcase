@@ -44,8 +44,8 @@ fn a_listing_carries_every_picture_and_every_download_name() {
         "shop": {"name": "Sample Shop", "subdomain": "shop"},
         "images": [{"original": "https://booth.pximg.net/a/1.jpg"}, {"original": "https://booth.pximg.net/a/2.jpg"}],
         "variations": [
-            {"id": 1, "downloadables": [{"name": "Outfit_v1.0.zip"}, {"name": "Outfit_PSD.zip"}]},
-            {"id": 2, "downloadables": null},
+            {"id": 1, "name": "Full", "price": 1300, "downloadables": [{"name": "Outfit_v1.0.zip"}, {"name": "Outfit_PSD.zip"}]},
+            {"id": 2, "price": "free", "downloadables": null},
             {"id": 3}
         ]
     }"#;
@@ -53,6 +53,8 @@ fn a_listing_carries_every_picture_and_every_download_name() {
     let listing = parse_listing(json).unwrap();
     assert_eq!(listing.images.len(), 2);
     assert_eq!(listing.files, ["Outfit_v1.0.zip", "Outfit_PSD.zip"]);
+    let sold: Vec<(&str, Option<u64>)> = listing.page.variations.iter().map(|sold| (sold.name.as_str(), sold.price)).collect();
+    assert_eq!(sold, [("Full", Some(1300)), ("", None), ("", None)]);
 }
 
 #[test]

@@ -16,6 +16,7 @@ mod edit;
 mod jobs;
 mod lookup;
 mod pictures;
+mod pages;
 mod places;
 mod projects;
 mod scanning;
@@ -25,6 +26,7 @@ mod undo;
 pub use backup::{Export, finish_export};
 pub use cleanup::{CheckedCopies, check_copies, remove_empty_folders};
 pub use edit::{Picture, StorePage};
+pub use pages::KeptPage;
 pub use jobs::{Done, Outcome, Task, Work, run};
 pub use projects::{ProjectChanges, changed_projects};
 pub use places::{FoundAgain, LooseFile, below, check_loose, comparable, find_moved, share_found};
@@ -34,6 +36,7 @@ pub use tidy::{ItemMove, MoveLog, Moved, TidyPlan};
 pub use undo::Edit;
 
 const MEDIA: &str = "media";
+const PAGES: &str = "pages";
 const THUMBS: &str = "thumbs";
 const GALLERY: &str = "gallery";
 
@@ -80,6 +83,8 @@ impl Library {
         snapshot.media_dir = dir.join(MEDIA);
         snapshot.thumbs_dir = dir.join(THUMBS);
         snapshot.gallery_dir = dir.join(GALLERY);
+        snapshot.pages_dir = dir.join(PAGES);
+        snapshot.pages = Arc::new(pages::kept_products(&snapshot.pages_dir));
         let mut galleries: HashMap<u64, Vec<GalleryPicture>> = HashMap::new();
         for (page, picture) in gallery {
             galleries.entry(u64::try_from(page).unwrap_or_default()).or_default().push(GalleryPicture {

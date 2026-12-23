@@ -8,7 +8,8 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::edit::write_once;
-use super::{Library, MEDIA};
+use super::pages::{is_page, is_page_name};
+use super::{Library, MEDIA, PAGES};
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const KEPT: usize = 10;
@@ -24,6 +25,7 @@ const RETRY_AFTER: Duration = Duration::from_millis(200);
 pub struct Export {
     database: PathBuf,
     media: PathBuf,
+    pages: PathBuf,
 }
 
 impl Library {
@@ -48,7 +50,7 @@ impl Library {
             fs::remove_file(&database)?;
         }
         self.store.copy_to(&database)?;
-        Ok(Export { database, media: self.dir.join(MEDIA) })
+        Ok(Export { database, media: self.dir.join(MEDIA), pages: self.dir.join(PAGES) })
     }
 
     pub fn restore(&mut self, source: &Path) -> Result<(), StoreError> {
@@ -175,9 +177,10 @@ fn unpack_media(source: &Path, dir: &Path) -> Result<(), StoreError> {
         let Ok(name) = entry.name().map(|name| name.into_owned()) else {
             continue;
         };
-        let Some(hash) = media_hash(&name) else {
+        let hash = media_hash(&name);
+        if hash.is_none() && !is_page_name(&name) {
             continue;
-        };
+        }
         let target = dir.join(&name);
         if target.exists() {
             continue;
@@ -186,7 +189,7 @@ fn unpack_media(source: &Path, dir: &Path) -> Result<(), StoreError> {
         if entry.by_ref().take(PICTURE_LIMIT).read_to_end(&mut bytes).is_err() {
             continue;
         }
-        if blake3::hash(&bytes).to_hex().as_str() == hash {
+        if hash.map_or_else(|| is_page(&bytes), |hash| blake3::hash(&bytes).to_hex().as_str() == hash) {
             write_once(&target, &bytes)?;
         }
     }
@@ -217,17 +220,19 @@ fn write_export(export: &Export, target: &Path) -> io::Result<()> {
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
     archive.start_file(DATABASE, packed)?;
     io::copy(&mut File::open(&export.database)?, &mut archive)?;
-    for folder in fs::read_dir(&export.media).into_iter().flatten().flatten() {
-        for file in fs::read_dir(folder.path()).into_iter().flatten().flatten() {
-            let name = format!("{MEDIA}/{}/{}", folder.file_name().to_string_lossy(), file.file_name().to_string_lossy());
-            if media_hash(&name).is_none() {
-                continue;
+    for (kind, dir, how) in [(MEDIA, &export.media, stored), (PAGES, &export.pages, packed)] {
+        for folder in fs::read_dir(dir).into_iter().flatten().flatten() {
+            for file in fs::read_dir(folder.path()).into_iter().flatten().flatten() {
+                let name = format!("{kind}/{}/{}", folder.file_name().to_string_lossy(), file.file_name().to_string_lossy());
+                if media_hash(&name).is_none() && !is_page_name(&name) {
+                    continue;
+                }
+                let Ok(bytes) = fs::read(file.path()) else {
+                    continue;
+                };
+                archive.start_file(name, how)?;
+                archive.write_all(&bytes)?;
             }
-            let Ok(bytes) = fs::read(file.path()) else {
-                continue;
-            };
-            archive.start_file(name, stored)?;
-            archive.write_all(&bytes)?;
         }
     }
     archive.finish()?.sync_all()

@@ -107,7 +107,10 @@ impl LibraryView {
         });
         let lookup = store.lookup_progress();
         let lookup = (lookup.running || lookup.halted.is_some()).then(|| {
-            let mut label = tr!(cx, "status.lookup", done = lookup.done, total = lookup.total, linked = lookup.linked).to_string();
+            let mut label = match lookup.pages_left {
+                0 => tr!(cx, "status.lookup", done = lookup.done, total = lookup.total, linked = lookup.linked).to_string(),
+                left => tr!(cx, "status.pages", count = left).to_string(),
+            };
             let note = match lookup.halted {
                 Some(Halt::Busy) => Some(tr!(cx, "status.lookup_busy")),
                 Some(Halt::Refused) => Some(tr!(cx, "status.lookup_refused")),

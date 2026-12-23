@@ -31,7 +31,7 @@ use crate::utils::prefs;
 
 pub(crate) use nav::folder_name as project_name;
 pub(crate) use widgets::format_size;
-pub(crate) use detail::{BoothStatus, Importing, TreeNode, answer_label, item_label};
+pub(crate) use detail::{BoothStatus, Importing, PageView, TreeNode, answer_label, item_label};
 
 actions!(library, [UndoEdit]);
 
@@ -144,6 +144,7 @@ pub struct LibraryView {
     notice: Option<&'static str>,
     open_nodes: HashSet<TreeNode>,
     importing: Option<Importing>,
+    page: Option<PageView>,
     open_dirs: BTreeSet<disk::DirKey>,
     listings: HashMap<disk::DirKey, disk::Listing>,
     loading_dirs: HashSet<disk::DirKey>,
@@ -399,6 +400,7 @@ impl LibraryView {
             notice: None,
             open_nodes: HashSet::new(),
             importing: None,
+            page: None,
             open_dirs: open_dirs.into_iter().map(|(root, path)| (snowcase_core::RootId(root), path)).collect(),
             listings: HashMap::new(),
             loading_dirs: HashSet::new(),
@@ -748,6 +750,7 @@ impl LibraryView {
             self.tag_input.update(cx, |input, cx| input.set_value("", window, cx));
             self.open_nodes.clear();
             self.importing = None;
+            self.page = None;
             self.license_choice = 0;
             self.booth_status = None;
             self.adding_attribute = false;

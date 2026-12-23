@@ -2,7 +2,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use regex::Regex;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 const USER_AGENT: &str = concat!("Snowcase/", env!("CARGO_PKG_VERSION"));
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -24,9 +24,31 @@ pub struct Card {
     pub shop: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedPage {
+    pub id: u64,
+    pub name: String,
+    pub shop: String,
+    pub url: String,
+    pub category: Option<String>,
+    pub published_at: Option<String>,
+    pub tags: Vec<String>,
+    pub variations: Vec<ListedVariation>,
+    pub description: String,
+    pub images: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedVariation {
+    pub name: String,
+    pub price: Option<u64>,
+    pub files: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listing {
     pub item: BoothItem,
+    pub page: ListedPage,
     pub images: Vec<String>,
     pub files: Vec<String>,
 }
@@ -62,6 +84,19 @@ struct Page {
     images: Vec<PageImage>,
     #[serde(default)]
     variations: Vec<Variation>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    category: Option<Named>,
+    #[serde(default)]
+    tags: Option<Vec<Named>>,
+    #[serde(default)]
+    published_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Named {
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -76,6 +111,10 @@ struct PageImage {
 
 #[derive(Deserialize)]
 struct Variation {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    price: Option<serde_json::Value>,
     #[serde(default)]
     downloadables: Option<Vec<Downloadable>>,
 }
@@ -109,13 +148,29 @@ pub fn shortcut_item_id(text: &str) -> Option<u64> {
 pub fn parse_listing(json: &str) -> Result<Listing, String> {
     let page: Page = serde_json::from_str(json).map_err(|error| error.to_string())?;
     let images: Vec<String> = page.images.into_iter().map(|image| image.original).collect();
-    let files = page
+    let variations: Vec<ListedVariation> = page
         .variations
         .into_iter()
-        .flat_map(|variation| variation.downloadables.unwrap_or_default())
-        .filter_map(|file| file.name)
+        .map(|variation| ListedVariation {
+            name: variation.name.unwrap_or_default(),
+            price: variation.price.and_then(|price| price.as_u64()),
+            files: variation.downloadables.unwrap_or_default().into_iter().filter_map(|file| file.name).collect(),
+        })
         .collect();
+    let files = variations.iter().flat_map(|variation| variation.files.iter().cloned()).collect();
     Ok(Listing {
+        page: ListedPage {
+            id: page.id,
+            name: page.name.clone(),
+            shop: page.shop.name.clone(),
+            url: page.url.clone(),
+            category: page.category.map(|category| category.name),
+            published_at: page.published_at,
+            tags: page.tags.into_iter().flatten().map(|tag| tag.name).collect(),
+            variations,
+            description: page.description.unwrap_or_default(),
+            images: images.clone(),
+        },
         item: BoothItem {
             id: page.id,
             name: page.name,

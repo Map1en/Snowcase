@@ -122,7 +122,9 @@ impl LibraryView {
                         ),
                     )
             });
-            return v_flex().flex_1().min_w_0().gap_1().child(page).children(update);
+            let kept = library.booth_id(id).filter(|product| library.has_page(*product));
+            let button = kept.map(|product| h_flex().px_1().child(self.page_button(product, cx)));
+            return v_flex().flex_1().min_w_0().gap_1().child(page).children(update).children(button).children(kept.and_then(|product| self.render_page(product, cx)));
         }
         let theme = cx.theme();
         v_flex()
