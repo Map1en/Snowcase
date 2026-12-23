@@ -447,7 +447,7 @@ fn tag_suggestions_offer_close_spellings_most_used_first() {
     library.tag(&item_node(hair), "Olive").unwrap();
 
     let names = |draft: &str| -> Vec<String> {
-        library.suggest_tags(draft).iter().map(|(tag, _)| tag.name.clone()).collect()
+        library.suggest_tags(draft, id_of(&library, "cover")).iter().map(|(tag, _)| tag.name.clone()).collect()
     };
     assert_eq!(names("black tights long"), ["Black Tights", "Black"]);
     assert_eq!(names("ＢＬＡＣＫ"), ["Black Tights"]);
@@ -571,4 +571,47 @@ fn a_note_is_kept_and_found_by_search() {
     let filter = Filter::search("commission");
     assert_eq!(titles(&library.query(&filter, SortKey::Name)), ["Gloves"]);
     assert_eq!(library.reason(gloves, &filter), Some(Hit::Note("Winter commission".into())));
+}
+
+#[test]
+fn tags_are_renamed_merged_and_deleted_wherever_they_are_used() {
+    let (dir, mut library) = sample();
+    let (gloves, hair) = (id_of(&library, "Gloves"), id_of(&library, "Hair"));
+    let file = FacetNode { blob_id: Some(library.files(gloves)[0].blob.id), ..item_node(gloves) };
+    let tights = library.tag(&item_node(gloves), "Tights").unwrap().unwrap();
+    let black = library.tag(&item_node(gloves), "Black Tights").unwrap().unwrap();
+    library.tag(&file, "Black Tights").unwrap();
+    let olive = library.tag(&item_node(hair), "Olive").unwrap().unwrap();
+
+    let uses = library.tag_uses();
+    let row = uses.iter().find(|row| row.tag.id == black).unwrap();
+    assert_eq!((row.items, row.files), (1, 1));
+    assert_eq!(row.near.iter().map(|tag| tag.id).collect::<Vec<_>>(), [tights]);
+    assert!(uses.iter().find(|row| row.tag.id == olive).unwrap().near.is_empty());
+
+    library.merge_tags(&[black, tights], tights).unwrap();
+    assert_eq!(library.tags_on(&item_node(gloves)).len(), 1);
+    assert_eq!(library.tags_on(&file)[0].name, "Tights");
+    library.rename_tag(tights, " Stockings ").unwrap();
+    assert_eq!(library.tag_with_name("stockings").unwrap().id, tights);
+    assert_eq!(library.query(&Filter::search("stockings"), SortKey::Name).len(), 1);
+    library.delete_tag(olive).unwrap();
+    assert!(library.item_tags(hair).is_empty());
+    assert_eq!(library.tags().len(), 1);
+    assert_matches_a_full_reload(&library, dir.path());
+}
+
+#[test]
+fn tags_from_similar_items_are_suggested_first() {
+    let (_dir, mut library) = sample();
+    library.import(vec![file("Winter_Gloves.unitypackage", 5, FileKind::UnityPackage)]).unwrap();
+    let (gloves, hair, cover) = (id_of(&library, "Gloves"), id_of(&library, "Hair"), id_of(&library, "cover"));
+    let winter = library.items().iter().map(|item| item.id).max().unwrap();
+    library.tag(&item_node(hair), "Popular").unwrap();
+    library.tag(&item_node(cover), "Popular").unwrap();
+    library.tag(&item_node(gloves), "Leather").unwrap();
+
+    let names = |id| library.suggest_tags("", id).iter().map(|(tag, _)| tag.name.as_str()).collect::<Vec<_>>();
+    assert_eq!(names(winter), ["Leather", "Popular"]);
+    assert_eq!(names(hair), ["Popular", "Leather"]);
 }

@@ -7,6 +7,7 @@ mod license_filter;
 mod nav;
 mod organize;
 mod status_bar;
+mod tag_manager;
 mod top_bar;
 mod widgets;
 
@@ -117,6 +118,9 @@ pub struct LibraryView {
     closing: bool,
     note_pause: Option<Task<()>>,
     all_tags: bool,
+    tag_manager: Option<tag_manager::TagManager>,
+    tag_find: Entity<InputState>,
+    tag_rename: Entity<InputState>,
     selects: Vec<(FilterField, Choices)>,
     pending_imports: usize,
     last_failures: usize,
@@ -157,7 +161,11 @@ impl Render for LibraryView {
                     .flex_1()
                     .min_h_0()
                     .children(nav)
-                    .child(if self.disk.is_some() { self.render_disk(cx) } else { self.render_main(store, cx) })
+                    .child(match (&self.tag_manager, library) {
+                        (Some(manager), Some(library)) => self.render_tag_manager(manager, library, cx),
+                        _ if self.disk.is_some() => self.render_disk(cx),
+                        _ => self.render_main(store, cx),
+                    })
                     .children(detail),
             )
             .child(self.render_status(store, cx))
@@ -170,6 +178,8 @@ impl LibraryView {
         let tag_input = cx.new(|cx| InputState::new(window, cx));
         let folder_input = cx.new(|cx| InputState::new(window, cx));
         let booth_input = cx.new(|cx| InputState::new(window, cx));
+        let tag_find = cx.new(|cx| InputState::new(window, cx));
+        let tag_rename = cx.new(|cx| InputState::new(window, cx));
         let note_input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6));
         let batch_input = cx.new(|cx| InputState::new(window, cx));
         let condition_name = cx.new(|cx| InputState::new(window, cx));
@@ -187,6 +197,7 @@ impl LibraryView {
             cx.subscribe_in(&store, window, |this, _, _: &LibraryChanged, window, cx| {
                 this.refresh_choices(window, cx);
                 this.refresh(cx);
+                this.refresh_tags(cx);
                 this.show_note(window, cx);
                 this.leave_removed_root(cx);
                 this.refresh_disk(cx);
@@ -234,6 +245,16 @@ impl LibraryView {
                 if let (InputEvent::PressEnter { .. }, Some(id)) = (event, this.selected) {
                     let text = input.read(cx).value().to_string();
                     this.link_booth(id, &text, cx);
+                }
+            }),
+            cx.subscribe_in(&tag_find, window, |this, _, event, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.refresh_tags(cx);
+                }
+            }),
+            cx.subscribe_in(&tag_rename, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.finish_rename(window, cx);
                 }
             }),
             cx.subscribe_in(&note_input, window, |this, _, event, _, cx| this.note_typed(event, cx)),
@@ -318,6 +339,9 @@ impl LibraryView {
             closing: false,
             note_pause: None,
             all_tags: false,
+            tag_manager: None,
+            tag_find,
+            tag_rename,
             selects,
             pending_imports: 0,
             last_failures: 0,
@@ -353,6 +377,7 @@ impl LibraryView {
             (&self.folder_input, "folder.placeholder"),
             (&self.booth_input, "booth.placeholder"),
             (&self.batch_input, "batch.tags"),
+            (&self.tag_find, "tags.find"),
             (&self.condition_name, "condition.name"),
             (&self.condition_words, "condition.words"),
         ] {
@@ -415,6 +440,7 @@ impl LibraryView {
                 })
                 .collect()
         };
+        let tag = self.filter.tag.filter(|tag| library.tags().iter().any(|known| known.id == *tag)).map(|tag| tag.0.to_string());
         let choices: Vec<(FilterField, Vec<Choice>)> = vec![
             (FilterField::Shop, counted(library.shops())),
             (
@@ -443,6 +469,10 @@ impl LibraryView {
             };
             let kept = select.update(cx, |select, cx| {
                 select.set_items(items, window, cx);
+                if let (FilterField::Tag, Some(tag)) = (field, &tag) {
+                    select.set_selected_value(tag, window, cx);
+                    return Some(tag.clone());
+                }
                 select.selected_value().cloned()
             });
             self.set_filter(field, kept);
@@ -520,8 +550,9 @@ impl LibraryView {
     }
 
     pub(crate) fn show_tag(&mut self, tag: TagId, window: &mut Window, cx: &mut Context<Self>) {
-        let again = self.disk.is_none() && self.filter.tag == Some(tag);
+        let again = self.disk.is_none() && self.tag_manager.is_none() && self.filter.tag == Some(tag);
         self.disk = None;
+        self.tag_manager = None;
         self.filter.scope = Scope::All;
         self.pick_filter(FilterField::Tag, (!again).then(|| tag.0.to_string()), window, cx);
     }
@@ -532,6 +563,7 @@ impl LibraryView {
             return;
         }
         self.disk = None;
+        self.tag_manager = None;
         self.filter.scope = scope;
         self.pick_filter(FilterField::Tag, None, window, cx);
     }

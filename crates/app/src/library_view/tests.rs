@@ -1156,3 +1156,69 @@ fn disk_mode_lists_a_source_folder_as_it_is_on_disk_and_marks_how_entries_relate
     assert!(exists(window, "search", cx));
     assert_eq!(count(window, "asset", cx), 4);
 }
+
+#[gpui_kit::test]
+fn the_tag_manager_renames_merges_close_tags_and_deletes(cx: &mut TestAppContext) {
+    let (Fixture { mut library, dir: _dir }, _assets) = fixtures::scanned(3);
+    let ids: Vec<_> = library.items().iter().map(|item| item.id).collect();
+    for (id, name) in [(ids[0], "Tights"), (ids[1], "Black Tights"), (ids[2], "Olive")] {
+        library.tag(&item_node(id), name).unwrap();
+    }
+    let (window, view) = open_library(library, cx);
+    let names = |view: &Entity<LibraryView>, cx: &mut TestAppContext| -> Vec<String> {
+        read(view, cx, |_, library| library.tags().iter().map(|tag| tag.name.clone()).collect())
+    };
+    click(window, "nav-tag-2", cx);
+    click(window, "manage-tags", cx);
+    assert_eq!(count(window, "tag-row", cx), 3);
+    assert!(!exists(window, "search", cx), "nothing in the top bar would act on the list of tags");
+
+    type_into(window, "tag-find", "black", cx);
+    assert_eq!(count(window, "tag-row", cx), 1);
+    click(window, "near-tag-0-1", cx);
+    click(window, ("keep-tag", 1usize), cx);
+    cx.simulate_prompt_answer("Merge");
+    assert!(!exists(window, "merge-tags", cx));
+    assert_eq!(names(&view, cx), ["Tights", "Olive"]);
+    read(&view, cx, |view, _| assert_eq!(view.filter.tag, Some(snowcase_core::TagId(1)), "the filter follows the merge"));
+
+    click(window, "tag-find", cx);
+    press(window, "ctrl-a", cx);
+    press(window, "backspace", cx);
+    click(window, "tag-sort-name", cx);
+    click(window, ("rename-tag", 0usize), cx);
+    press(window, "ctrl-a", cx);
+    cx.update_window(window, |_, window, cx| gpui_kit::test::TestWindowExt::input(window, "Leaf", cx)).unwrap();
+    press(window, "enter", cx);
+    assert_eq!(names(&view, cx), ["Tights", "Leaf"]);
+
+    let (item, leaf) = read(&view, cx, |_, library| {
+        let leaf = library.tags()[1].id;
+        (library.items().iter().find(|item| library.item_tags(item.id).iter().any(|tag| tag.id == leaf)).unwrap().id, leaf)
+    });
+    view.update(cx, |view, cx| view.change(cx, move |library| library.untag(&item_node(item), leaf)));
+    click(window, ("tag-name", 0usize), cx);
+    view.update(cx, |view, cx| view.change(cx, move |library| library.tag(&item_node(item), "Other")));
+    assert!(exists(window, "no-results", cx));
+    read(&view, cx, |view, _| assert_eq!(view.filter.tag, Some(leaf), "an unused tag stays the filter until it is cleared"));
+    click(window, "manage-tags", cx);
+    click(window, ("delete-tag", 1usize), cx);
+    cx.simulate_prompt_answer("Delete");
+    click(window, "tag-sort-name", cx);
+    assert_eq!(names(&view, cx), ["Tights", "Leaf"]);
+
+    click(window, ("rename-tag", 0usize), cx);
+    press(window, "ctrl-a", cx);
+    cx.update_window(window, |_, window, cx| gpui_kit::test::TestWindowExt::input(window, "tights", cx)).unwrap();
+    press(window, "enter", cx);
+    cx.simulate_prompt_answer("Cancel");
+    assert_eq!(names(&view, cx).len(), 2, "taking a name in use asks before merging");
+
+    click(window, ("delete-tag", 0usize), cx);
+    cx.simulate_prompt_answer("Delete");
+    assert_eq!(count(window, "tag-row", cx), 1);
+    assert_eq!(names(&view, cx), ["Tights"]);
+    click(window, ("tag-name", 0usize), cx);
+    assert!(!exists(window, ("tag-row", 0usize), cx));
+    assert_eq!(count(window, "asset", cx), 2);
+}

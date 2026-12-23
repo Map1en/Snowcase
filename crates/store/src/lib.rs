@@ -710,6 +710,24 @@ impl Store {
         Ok(())
     }
 
+    pub fn rename_tag(&mut self, id: TagId, name: &str, key: &str) -> Result<()> {
+        diesel::update(tag::table.find(id)).set((tag::name.eq(name), tag::key.eq(key))).execute(&mut self.conn)?;
+        Ok(())
+    }
+
+    pub fn merge_tag(&mut self, from: TagId, into: TagId) -> Result<()> {
+        diesel::sql_query("UPDATE OR IGNORE node_tag SET tag_id = ?1 WHERE tag_id = ?2")
+            .bind::<BigInt, _>(into.0)
+            .bind::<BigInt, _>(from.0)
+            .execute(&mut self.conn)?;
+        self.delete_tag(from)
+    }
+
+    pub fn delete_tag(&mut self, id: TagId) -> Result<()> {
+        diesel::delete(tag::table.find(id)).execute(&mut self.conn)?;
+        Ok(())
+    }
+
     pub fn create_folder(&mut self, parent_id: Option<FolderId>, name: &str) -> Result<FolderId> {
         self.conn.transaction(|conn| {
             let last: Option<i32> = folder::table

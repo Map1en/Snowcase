@@ -87,6 +87,34 @@ impl Library {
         Ok(added)
     }
 
+    pub fn rename_tag(&mut self, tag: TagId, name: &str) -> Result<(), StoreError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Ok(());
+        }
+        self.store.rename_tag(tag, name, &tag_key(name))?;
+        self.refresh_tags(&[tag])
+    }
+
+    pub fn merge_tags(&mut self, tags: &[TagId], into: TagId) -> Result<(), StoreError> {
+        let others: Vec<TagId> = tags.iter().copied().filter(|tag| *tag != into).collect();
+        self.store.transaction(|store| others.iter().try_for_each(|tag| store.merge_tag(*tag, into)))?;
+        self.refresh_tags(&others)
+    }
+
+    pub fn delete_tag(&mut self, tag: TagId) -> Result<(), StoreError> {
+        self.store.delete_tag(tag)?;
+        self.refresh_tags(&[tag])
+    }
+
+    fn refresh_tags(&mut self, changed: &[TagId]) -> Result<(), StoreError> {
+        let links = self.snapshot.catalog.node_tags.iter().filter(|link| changed.contains(&link.tag_id));
+        let items: BTreeSet<ItemId> = links.map(|link| link.item_id).collect();
+        let tags = self.store.load_tags()?;
+        Arc::make_mut(&mut self.snapshot).catalog.tags = tags;
+        self.refresh_items(&items.into_iter().collect::<Vec<_>>())
+    }
+
     pub fn untag(&mut self, node: &FacetNode, tag: TagId) -> Result<(), StoreError> {
         self.store.untag_node(node, tag)?;
         self.refresh_items(&[node.item_id])

@@ -395,6 +395,102 @@ tag.whole_item:
   zh-TW: 改為給整個商品打標籤
   ja: 商品全体にタグを付ける
   ko: 상품 전체에 태그 달기
+tags.find:
+  en: Find a tag
+  zh-CN: 找标签
+  zh-TW: 找標籤
+  ja: タグを探す
+  ko: 태그 찾기
+tags.none:
+  en: No tags here
+  zh-CN: 没有标签
+  zh-TW: 沒有標籤
+  ja: タグがありません
+  ko: 태그가 없습니다
+tags.sort_uses:
+  en: Most used
+  zh-CN: 常用
+  zh-TW: 常用
+  ja: よく使う順
+  ko: 많이 쓴 순
+tags.sort_recent:
+  en: Last used
+  zh-CN: 最近用过
+  zh-TW: 最近用過
+  ja: 最近使った順
+  ko: 최근 사용 순
+tags.items:
+  en: "%{count} items"
+  zh-CN: "%{count} 件商品"
+  zh-TW: "%{count} 件商品"
+  ja: "商品 %{count} 件"
+  ko: "상품 %{count}개"
+tags.files:
+  en: "%{count} files"
+  zh-CN: "%{count} 个文件"
+  zh-TW: "%{count} 個檔案"
+  ja: "ファイル %{count} 件"
+  ko: "파일 %{count}개"
+tags.near:
+  en: Close to
+  zh-CN: 相近
+  zh-TW: 相近
+  ja: 似たタグ
+  ko: 비슷한 태그
+tags.pick_near:
+  en: Tick both, then choose which one to keep
+  zh-CN: 两个都勾上，再选留哪个
+  zh-TW: 兩個都勾上，再選留哪個
+  ja: 両方選んで、残すほうを決める
+  ko: 둘 다 선택한 뒤 남길 태그 고르기
+tags.rename:
+  en: Rename
+  zh-CN: 改名
+  zh-TW: 改名
+  ja: 名前を変更
+  ko: 이름 변경
+tags.delete:
+  en: Delete
+  zh-CN: 删除
+  zh-TW: 刪除
+  ja: 削除
+  ko: 삭제
+tags.merge:
+  en: Merge
+  zh-CN: 合并
+  zh-TW: 合併
+  ja: 統合
+  ko: 병합
+tags.keep:
+  en: "Merge %{count} tags into one. Keep:"
+  zh-CN: "%{count} 个合并成一个，保留："
+  zh-TW: "%{count} 個合併成一個，保留："
+  ja: "%{count} 個を 1 つに統合。残すタグ："
+  ko: "%{count}개를 하나로 병합, 남길 태그:"
+tags.merge_confirm:
+  en: "Merge %{count} tags into #%{name}?"
+  zh-CN: "把 %{count} 个标签合并进 #%{name} 吗？"
+  zh-TW: "把 %{count} 個標籤合併進 #%{name} 嗎？"
+  ja: "%{count} 個のタグを #%{name} に統合しますか？"
+  ko: "태그 %{count}개를 #%{name}(으)로 병합할까요?"
+tags.merge_detail:
+  en: Everything carrying the other tags gets this one, and the others are gone. This cannot be undone.
+  zh-CN: 打过其他标签的东西都改成这一个，其他标签会消失。不能撤销。
+  zh-TW: 打過其他標籤的東西都改成這一個，其他標籤會消失。不能復原。
+  ja: ほかのタグが付いたものはすべてこのタグになり、ほかのタグは消えます。元に戻せません。
+  ko: 다른 태그가 붙은 항목은 모두 이 태그로 바뀌고 다른 태그는 사라집니다. 되돌릴 수 없습니다.
+tags.delete_confirm:
+  en: "Delete #%{name}?"
+  zh-CN: "删除 #%{name} 吗？"
+  zh-TW: "刪除 #%{name} 嗎？"
+  ja: "#%{name} を削除しますか？"
+  ko: "#%{name}을(를) 삭제할까요?"
+tags.delete_detail:
+  en: "It is taken off %{count} items and their files. The items stay. This cannot be undone."
+  zh-CN: "会从 %{count} 件商品和它们的文件上去掉，商品不受影响。不能撤销。"
+  zh-TW: "會從 %{count} 件商品和它們的檔案上去掉，商品不受影響。不能復原。"
+  ja: "%{count} 件の商品とそのファイルから外れます。商品はそのままです。元に戻せません。"
+  ko: "상품 %{count}개와 그 파일에서 제거됩니다. 상품은 그대로입니다. 되돌릴 수 없습니다."
 batch.all:
   en: Select all
   zh-CN: 全选这些

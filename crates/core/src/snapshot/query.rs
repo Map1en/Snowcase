@@ -9,7 +9,6 @@ use super::conditions::Wanted;
 use super::{LicenseCondition, Snapshot, shown_name};
 use super::facts::tally;
 use crate::disk::natural_cmp;
-use crate::ingest::names::tag_key;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Scope {
@@ -280,21 +279,6 @@ impl Snapshot {
     pub fn main_extension(&self, id: ItemId) -> Option<String> {
         let name = shown_name(self.main_file(id)?);
         name.rsplit_once('.').map(|(_, extension)| extension.to_uppercase())
-    }
-
-    pub fn suggest_tags(&self, draft: &str) -> Vec<(&Tag, usize)> {
-        let key = tag_key(draft);
-        let mut tags: Vec<(&Tag, usize)> = self
-            .tag_counts()
-            .into_iter()
-            .filter(|(tag, _)| {
-                key.is_empty()
-                    || tag.key != key
-                        && (tag.key.contains(&key) && key.chars().count() >= 2 || key.contains(&tag.key))
-            })
-            .collect();
-        tags.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.name.cmp(&b.0.name)));
-        tags
     }
 
     pub fn shops(&self) -> Vec<(String, usize)> {

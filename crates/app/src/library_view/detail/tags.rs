@@ -48,7 +48,7 @@ impl LibraryView {
         }));
         let draft = self.tag_input.read(cx).value();
         let suggestions: Vec<(String, usize)> = library
-            .suggest_tags(&draft)
+            .suggest_tags(&draft, id)
             .into_iter()
             .filter(|(tag, _)| !own.iter().any(|mine| mine.id == tag.id))
             .take(SUGGESTIONS)

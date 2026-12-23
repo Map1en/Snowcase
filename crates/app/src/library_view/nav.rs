@@ -251,7 +251,7 @@ impl LibraryView {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        let active = match (&self.disk, &scope) {
+        let active = self.tag_manager.is_none() && match (&self.disk, &scope) {
             (Some((shown, dir)), Scope::Root(root)) => shown == root && dir.is_empty(),
             (Some(_), _) => false,
             (None, Scope::All) => self.filter.scope == scope && self.filter.tag.is_none(),
@@ -262,20 +262,26 @@ impl LibraryView {
     }
 
     fn render_tag_nav(&self, library: &Snapshot, cx: &Context<Self>) -> Option<Div> {
-        let mut tags = library.tag_counts();
-        if tags.is_empty() {
+        if library.tags().is_empty() {
             return None;
         }
+        let mut tags = library.tag_counts();
         tags.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
         let more = tags.len().saturating_sub(TAGS_LISTED);
         let listed = if self.all_tags { tags.len() } else { TAGS_LISTED };
         let rows = tags.into_iter().take(listed).map(|(tag, count)| {
             let id = tag.id;
-            let active = self.disk.is_none() && self.filter.tag == Some(id);
+            let active = self.disk.is_none() && self.tag_manager.is_none() && self.filter.tag == Some(id);
             nav_row(format!("nav-tag-{}", id.0).into(), format!("#{}", tag.name).into(), 0, count, active, cx.theme())
                 .on_click(cx.listener(move |this, _, window, cx| this.show_tag(id, window, cx)))
         });
-        Some(filter_group(tr!(cx, "item.my_tags"), []).children(rows).when(more > 0, |this| {
+        let manage = Button::new("manage-tags")
+            .ghost()
+            .xsmall()
+            .label(tr!(cx, "condition.edit"))
+            .selected(self.tag_manager.is_some())
+            .on_click(cx.listener(|this, _, window, cx| this.open_tag_manager(window, cx)));
+        Some(filter_group(tr!(cx, "item.my_tags"), [manage]).children(rows).when(more > 0, |this| {
             let label = if self.all_tags { tr!(cx, "nav.less") } else { tr!(cx, "tree.more", count = more) };
             this.child(h_flex().child(Button::new("nav-all-tags").ghost().xsmall().label(label).on_click(cx.listener(
                 |this, _, _, cx| {

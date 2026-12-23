@@ -16,6 +16,7 @@ mod index;
 mod licenses;
 mod packages;
 mod query;
+mod tags;
 
 pub use conditions::{Condition, Rule};
 pub use disk::{DiskMark, DiskMarks};
@@ -25,6 +26,7 @@ pub use licenses::{ItemLicense, LicenseCondition, LicenseMarks, Tone};
 pub(crate) use licenses::{Licenses, record};
 pub use packages::PackageSummary;
 pub use query::{Filter, Hit, Part, Scope, SortKey};
+pub use tags::TagUse;
 
 pub struct FileView<'a> {
     pub file: &'a ItemFile,

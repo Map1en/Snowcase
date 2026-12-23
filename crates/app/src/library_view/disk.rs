@@ -53,6 +53,7 @@ impl LibraryView {
     }
 
     pub(crate) fn open_disk(&mut self, root: RootId, dir: String, cx: &mut Context<Self>) {
+        self.tag_manager = None;
         self.disk = Some((root, dir));
         self.disk_selected = None;
         self.disk_scroll = VirtualListScrollHandle::new();
@@ -62,6 +63,7 @@ impl LibraryView {
     }
 
     pub(crate) fn set_disk_mode(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.tag_manager = None;
         if !on {
             self.disk = None;
             cx.notify();

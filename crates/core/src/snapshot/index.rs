@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use snowcase_store::{Blob, BlobId, Item, ItemFile, ItemId, StoreKind, Tag, TagId};
 
+use super::tags::title_words;
 use super::{PackageSummary, Snapshot};
 
 #[derive(Clone, Default)]
@@ -15,6 +16,8 @@ pub(crate) struct Index {
     pub(crate) roots: HashMap<String, Vec<ItemId>>,
     pub(crate) booth: HashMap<ItemId, usize>,
     pub(crate) recent_since: i64,
+    pub(crate) words: HashMap<String, Vec<ItemId>>,
+    pub(crate) shops: HashMap<String, Vec<ItemId>>,
 }
 
 const RECENT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
@@ -51,6 +54,12 @@ impl Snapshot {
         }
         for item in &catalog.items {
             index.titles.entry(item.title.to_lowercase()).or_default().push(item.id);
+            for word in title_words(&item.title) {
+                index.words.entry(word).or_default().push(item.id);
+            }
+            if let Some(shop) = self.facts.get(&item.id).and_then(|facts| facts.shop.clone()) {
+                index.shops.entry(shop).or_default().push(item.id);
+            }
         }
         for file in &catalog.files {
             if let Some(print) = find(&catalog.blobs, &file.blob_id, |blob| blob.id).and_then(|blob| blob.fingerprint.clone()) {

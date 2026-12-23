@@ -9,6 +9,10 @@ use crate::i18n::tr;
 use crate::library_view::*;
 
 impl LibraryView {
+    fn is_browsing(&self) -> bool {
+        self.disk.is_none() && self.tag_manager.is_none()
+    }
+
     fn toggle_unlinked(&mut self, cx: &mut Context<Self>) {
         self.filter.unlinked = !self.filter.unlinked;
         self.refresh(cx);
@@ -45,11 +49,7 @@ impl LibraryView {
                     .read(cx)
                     .snapshot()
                     .and_then(|library| {
-                        library
-                            .tag_counts()
-                            .into_iter()
-                            .find(|(tag, _)| tag.id.0.to_string() == value)
-                            .map(|(tag, _)| format!("#{}", tag.name))
+                        library.tags().iter().find(|tag| tag.id.0.to_string() == value).map(|tag| format!("#{}", tag.name))
                     })
                     .unwrap_or(value),
                 _ => value,
@@ -79,7 +79,7 @@ impl LibraryView {
                         cx.notify();
                     })),
             )
-            .when(self.disk.is_none(), |this| {
+            .when(self.is_browsing(), |this| {
                 this.child(
                     div()
                         .flex_1()
@@ -127,7 +127,7 @@ impl LibraryView {
                         .children(self.license_chips(cx)),
                 )
             })
-            .when(self.disk.is_some(), |this| this.child(div().flex_1()))
+            .when(!self.is_browsing(), |this| this.child(div().flex_1()))
             .child(
                 ButtonGroup::new("mode")
                     .outline()
@@ -144,7 +144,7 @@ impl LibraryView {
             .border_b_1()
             .border_color(theme.border)
             .child(main)
-            .when(self.more_filters && self.disk.is_none(), |this| {
+            .when(self.more_filters && self.is_browsing(), |this| {
                 this.child(
                     h_flex()
                         .id("more-filter-row")
@@ -181,7 +181,7 @@ impl LibraryView {
                 self.store
                     .read(cx)
                     .snapshot()
-                    .filter(|_| self.disk.is_none())
+                    .filter(|_| self.is_browsing())
                     .and_then(|library| self.render_conditions(library, cx)),
             )
     }
