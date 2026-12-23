@@ -227,7 +227,7 @@ impl LibraryView {
             cx.observe_window_activation(window, |this, window, cx| {
                 let now = cx.background_executor().now();
                 let due = this.store.read(cx).last_scan().is_none_or(|last| now.duration_since(last) >= RESCAN_AFTER);
-                if window.is_window_active() && due && !this.store.read(cx).is_scanning() {
+                if window.is_window_active() && due && !this.store.read(cx).is_scanning_everything() {
                     this.scan(None, cx);
                 }
             }),

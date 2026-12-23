@@ -47,6 +47,10 @@ impl Shell {
         }
     }
 
+    pub fn start_watching(&self, cx: &mut Context<Self>) {
+        self.store.update(cx, |store, cx| store.start_watching(cx));
+    }
+
     pub fn set_home(&self, dir: std::path::PathBuf, cx: &mut Context<Self>) {
         self.store.update(cx, |store, _| store.set_home(dir));
     }

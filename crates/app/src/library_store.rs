@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -12,6 +13,7 @@ use snowcase_core::library::{Library, Outcome, check_loose, finish_export, ScanR
 use snowcase_core::snapshot::Snapshot;
 
 mod lookup;
+mod watch;
 
 pub use lookup::{BoothAccess, Halt};
 
@@ -57,8 +59,10 @@ enum Step {
 #[derive(Default)]
 struct Scanning {
     running: bool,
+    everything: bool,
     last: Option<Instant>,
     unsupported: Vec<String>,
+    unity_projects: Vec<String>,
     offline: Vec<(RootId, PathBuf)>,
     again: bool,
     waiting: Vec<PathBuf>,
@@ -79,6 +83,7 @@ pub struct LibraryStore {
     shown: u64,
     background: Background,
     lookups: lookup::Lookups,
+    watching: watch::Watching,
     epoch: u64,
     restoring: bool,
     _writer: Option<Task<()>>,
@@ -97,6 +102,7 @@ impl LibraryStore {
             shown: 0,
             background: Background::default(),
             lookups: lookup::Lookups::default(),
+            watching: watch::Watching::default(),
             epoch: 0,
             restoring: false,
             _writer: None,
@@ -153,6 +159,10 @@ impl LibraryStore {
         self.scanning.running
     }
 
+    pub fn is_scanning_everything(&self) -> bool {
+        self.scanning.running && self.scanning.everything
+    }
+
     pub fn last_scan(&self) -> Option<Instant> {
         self.scanning.last
     }
@@ -166,12 +176,17 @@ impl LibraryStore {
     }
 
     pub fn scan(&mut self, new_root: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.scan_some(new_root, None, cx);
+    }
+
+    fn scan_some(&mut self, new_root: Option<PathBuf>, only: Option<HashSet<RootId>>, cx: &mut Context<Self>) {
         let has_roots = self.snapshot().is_some_and(|library| !library.roots().is_empty());
         if self.scanning.running {
             self.scanning.again = true;
             self.scanning.waiting.extend(new_root);
             return;
         }
+        let everything = only.is_none();
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |now| i64::try_from(now.as_millis()).unwrap_or(i64::MAX));
         self.change(cx, move |library| library.back_up_if_due(now)).detach();
         self.check_loose(cx);
@@ -179,17 +194,24 @@ impl LibraryStore {
             return;
         }
         self.scanning.running = true;
+        self.scanning.everything = everything;
         cx.notify();
         let code_page = system_code_page();
-        let prepared = self.change(cx, |library| {
-            let roots: Vec<(RootId, PathBuf)> =
-                library.roots().iter().map(|(root, _)| (root.id, PathBuf::from(&root.path))).collect();
+        let prepared = self.change(cx, move |library| {
+            let roots: Vec<(RootId, PathBuf)> = library
+                .roots()
+                .iter()
+                .filter(|(root, _)| only.as_ref().is_none_or(|only| only.contains(&root.id)))
+                .map(|(root, _)| (root.id, PathBuf::from(&root.path)))
+                .collect();
             Ok((roots, library.archive_cache()))
         });
         cx.spawn(async move |this, cx| {
-            let mut unsupported = None;
+            let mut report = None;
+            let mut checked: Vec<PathBuf> = Vec::new();
             if let Some((known, cache)) = prepared.await {
                 let listed: Vec<PathBuf> = known.iter().map(|(_, root)| root.clone()).collect();
+                let asked: HashSet<RootId> = known.iter().map(|(root, _)| *root).collect();
                 let (roots, offline) = cx
                     .background_spawn(async move {
                         let (online, offline): (Vec<_>, Vec<_>) = known.into_iter().partition(|(_, root)| readable(root));
@@ -199,10 +221,20 @@ impl LibraryStore {
                     })
                     .await;
                 this.update(cx, |this, cx| {
-                    this.scanning.offline = offline;
+                    this.scanning.offline.retain(|(root, _)| !everything && !asked.contains(root));
+                    this.scanning.offline.extend(offline);
                     cx.notify();
                 })
                 .ok();
+                checked = roots.clone();
+                let watched = this.update(cx, |this, cx| {
+                    let known = this.snapshot().map(|library| library.root_paths()).unwrap_or_default();
+                    let online = known.into_iter().filter(|(_, path)| roots.contains(path)).collect();
+                    this.watch_roots(online, everything, cx)
+                });
+                if let Ok(watched) = watched {
+                    watched.await;
+                }
                 let scans = cx
                     .background_spawn(async move {
                         roots
@@ -223,19 +255,26 @@ impl LibraryStore {
                             }
                             report.absorb(&root, library.apply_scan(scan)?);
                         }
-                        Ok(report.unsupported)
+                        Ok(report)
                     })
                 });
                 if let Ok(applied) = applied {
-                    unsupported = applied.await;
+                    report = applied.await;
                 }
             }
             this.update(cx, |this, cx| {
                 this.scanning.running = false;
-                this.scanning.last = Some(cx.background_executor().now());
-                if let Some(unsupported) = unsupported {
-                    this.scanning.unsupported = unsupported;
+                if everything {
+                    this.scanning.last = Some(cx.background_executor().now());
                 }
+                if let Some(report) = report {
+                    let kept = |path: &String| !everything && !checked.iter().any(|root| Path::new(path).starts_with(root));
+                    this.scanning.unsupported.retain(kept);
+                    this.scanning.unsupported.extend(report.unsupported);
+                    this.scanning.unity_projects.retain(kept);
+                    this.scanning.unity_projects.extend(report.unity_projects);
+                }
+                this.watch_new_roots(cx);
                 cx.notify();
                 if std::mem::take(&mut this.scanning.again) {
                     let next = (!this.scanning.waiting.is_empty()).then(|| this.scanning.waiting.remove(0));

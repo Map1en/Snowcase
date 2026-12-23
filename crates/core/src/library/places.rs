@@ -39,6 +39,10 @@ pub fn below<'a>(path: &'a str, dir: &str) -> Option<&'a str> {
 }
 
 impl Snapshot {
+    pub fn root_paths(&self) -> Vec<(RootId, PathBuf)> {
+        self.catalog.roots.iter().map(|root| (root.id, PathBuf::from(&root.path))).collect()
+    }
+
     pub fn overlaps_root(&self, dir: &Path, except: Option<RootId>) -> bool {
         let dir = comparable(&dir.to_string_lossy());
         self.catalog.roots.iter().filter(|root| Some(root.id) != except).any(|root| {

@@ -307,3 +307,46 @@ fn source_folders_added_during_a_scan_all_follow_unless_they_overlap(cx: &mut Te
         assert_eq!(store.snapshot().unwrap().roots().len(), 2);
     });
 }
+
+#[gpui_kit::test]
+fn a_change_on_disk_scans_only_its_folder_once_it_has_been_quiet(cx: &mut TestAppContext) {
+    use std::time::Duration;
+
+    use super::watch::{LONGEST, QUIET};
+
+    let (first, second) = (fixtures::packages(1), fixtures::packages(1));
+    let Fixture { mut library, dir: _dir } = fixtures::empty();
+    for folder in [&first, &second] {
+        library.scan_root(folder.path(), snowcase_core::ingest::names::CodePage::Other).unwrap();
+    }
+    let store = cx.new(|cx| LibraryStore::new(Ok(library), cx));
+    let items = |cx: &mut TestAppContext| store.read_with(cx, |store, _| store.snapshot().unwrap().items().len());
+    let wait = |cx: &mut TestAppContext, time: Duration| {
+        for _ in 0..time.as_secs() {
+            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.run_until_parked();
+        }
+    };
+    for folder in [&first, &second] {
+        std::fs::write(folder.path().join("New.unitypackage"), b"new").unwrap();
+    }
+    let changed = first.path().join("New.unitypackage");
+
+    store.update(cx, |store, cx| store.hear(&first.path().join("New.crdownload"), cx));
+    wait(cx, QUIET * 2);
+    assert_eq!(items(cx), 2, "a download that is not finished is left alone");
+    for _ in 0..5 {
+        store.update(cx, |store, cx| store.hear(&changed, cx));
+        wait(cx, QUIET - Duration::from_secs(1));
+    }
+    assert_eq!(items(cx), 2, "still being written");
+    wait(cx, QUIET);
+    assert_eq!(items(cx), 3, "only the folder that changed was read");
+    store.read_with(cx, |store, _| assert!(store.last_scan().is_none(), "coming back to the window still scans everything"));
+
+    for _ in 0..LONGEST.as_secs() + 2 {
+        store.update(cx, |store, cx| store.hear(&second.path().join("log.txt"), cx));
+        wait(cx, Duration::from_secs(1));
+    }
+    assert_eq!(items(cx), 4, "a folder that never rests is read after a while");
+}
