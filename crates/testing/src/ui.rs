@@ -10,10 +10,10 @@ use gpui_kit::{
 
 pub fn open<V: Render>(
     cx: &mut TestAppContext,
-    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
 ) -> (AnyWindowHandle, Entity<V>) {
     cx.update(gpui_kit::init);
-    cx.update(|cx| {
+    let opened = cx.update(|cx| {
         gpui_kit::open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
@@ -25,8 +25,8 @@ pub fn open<V: Render>(
             cx,
             build,
         )
-        .expect("open test window")
-    })
+    });
+    cx.foreground_executor().block_test(opened).expect("open test window")
 }
 
 pub fn settle(window: AnyWindowHandle, cx: &mut TestAppContext) {

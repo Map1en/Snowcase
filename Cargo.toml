@@ -11,9 +11,9 @@ repository = "https://github.com/Map1en/Snowcase"
 [workspace.dependencies]
 wry = "0.58"
 tao = "0.38"
-notify = { version = "9.0.0", default-features = false }
-windows-sys = "0.61.2"
-chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+notify = { version = "9.0.1", default-features = false }
+windows-sys = "0.101"
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 snowcase-formats = { path = "crates/formats" }
 snowcase-core = { path = "crates/core" }
@@ -22,7 +22,7 @@ snowcase-testing = { path = "crates/testing" }
 snowcase-booth = { path = "crates/booth" }
 thiserror = "2"
 tempfile = "3"
-gpui-kit = "0.9"
+gpui-kit = "1.1"
 rust-i18n = "4.2"
 sys-locale = "0.3"
 diesel = { version = "2.4", features = ["sqlite", "returning_clauses_for_sqlite_3_35"] }
@@ -31,18 +31,18 @@ libsqlite3-sys = { version = "0.40", features = ["bundled"] }
 fake = "5.1"
 rand = "0.10"
 futures = "0.3"
-zip = { version = "9.8", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
 flate2 = "1.1"
 tar = { version = "0.4", default-features = false }
 encoding_rs = "0.8"
-sevenz-rust2 = { version = "0.25", default-features = false }
+sevenz-rust2 = { version = "0.30", default-features = false }
 regex = "1.13"
 unicode-normalization = "0.1"
 blake3 = "1.8"
 crc32fast = "1.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-pdf-extract = "0.9"
+pdf-extract = "0.12"
 ureq = "3"
 
 [profile.dev.package.miniz_oxide]

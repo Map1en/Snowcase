@@ -70,7 +70,7 @@ fn main() {
                 ))),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, |window, cx| {
+            let opened = gpui_kit::open_window(options, cx, move |window, cx| {
                 if smoke {
                     window.on_next_frame(|_, cx| cx.quit());
                 }
@@ -82,7 +82,10 @@ fn main() {
                     }
                     shell
                 })
+            });
+            cx.spawn(async move |_| {
+                opened.await.expect("failed to open the main window");
             })
-            .expect("failed to open the main window");
+            .detach();
         });
 }
