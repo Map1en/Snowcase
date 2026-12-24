@@ -26,15 +26,16 @@ Windows first. macOS and Linux are planned.
 
 ## TODO
 
-- [ ] Local assets
-- [ ] BOOTH
+- [x] Local assets
+- [x] BOOTH
 - [ ] Other websites
-- [ ] Thumbnails
+- [x] Thumbnails
 - [ ] 3D model preview
-- [ ] Package structure view
-- [ ] Project and avatar usage
+- [x] Package structure view
+- [x] Unity project usage
+- [ ] Uploaded avatar usage
 - [ ] VRCX-0 integration
-- [ ] License check
+- [x] License check
 - [ ] Storage cleanup
 - [ ] AI
 
