@@ -38,12 +38,12 @@ pub fn find_projects(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
-pub fn is_gone(project: &Path) -> bool {
+pub(crate) fn is_gone(project: &Path) -> bool {
     let missing = |name: &str| project.join(name).metadata().is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
     project.ancestors().last().is_some_and(Path::exists) && (missing("Assets") || missing("ProjectSettings/ProjectVersion.txt"))
 }
 
-pub fn project_stamp(project: &Path) -> Option<i64> {
+pub(crate) fn project_stamp(project: &Path) -> Option<i64> {
     if !is_unity_project(project) {
         return None;
     }
@@ -160,7 +160,7 @@ fn file_guid(meta: &Path) -> std::io::Result<Option<u128>> {
     Ok(head.lines().find_map(|line| line.strip_prefix("guid:")).and_then(|guid| parse_guid(guid.trim())))
 }
 
-pub fn parse_guid(text: &str) -> Option<u128> {
+pub(crate) fn parse_guid(text: &str) -> Option<u128> {
     (text.len() == 32).then(|| u128::from_str_radix(text, 16).ok()).flatten()
 }
 

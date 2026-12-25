@@ -46,19 +46,19 @@ fn block_height(strip: Strip) -> f32 {
 
 impl LibraryView {
     fn part_columns(&self) -> usize {
-        let usable = f32::from(self.grid_width) - (GRID_PADDING + BLOCK_PADDING) * 2. + PART_GAP;
+        let usable = f32::from(self.grid.width) - (GRID_PADDING + BLOCK_PADDING) * 2. + PART_GAP;
         ((usable / (PART_WIDTH + PART_GAP)).floor() as usize).max(1)
     }
 
     pub(crate) fn render_hits(&self, cx: &Context<Self>) -> AnyElement {
         let columns = self.part_columns();
         let sizes: Vec<_> = self
-            .rows
+            .grid.rows
             .iter()
-            .zip(&self.parts)
+            .zip(&self.grid.parts)
             .map(|(id, parts)| {
-                let height = block_height(strip(parts.len(), columns, self.open_hits.contains(id)));
-                size(self.grid_width, px(height + GRID_GAP))
+                let height = block_height(strip(parts.len(), columns, self.grid.open_hits.contains(id)));
+                size(self.grid.width, px(height + GRID_GAP))
             })
             .collect();
         div()
@@ -77,21 +77,21 @@ impl LibraryView {
                     };
                     range.map(|ix| this.render_hit(ix, columns, library, cx)).collect()
                 })
-                .track_scroll(&self.grid_scroll)
+                .track_scroll(&self.grid.scroll)
                 .size_full(),
             )
-            .child(Scrollbar::vertical(&self.grid_scroll))
+            .child(Scrollbar::vertical(&self.grid.scroll))
             .into_any_element()
     }
 
     fn render_hit(&self, ix: usize, columns: usize, library: &Snapshot, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let (Some(item), Some(parts)) = (self.rows.get(ix).and_then(|id| library.item(*id)), self.parts.get(ix)) else {
+        let (Some(item), Some(parts)) = (self.grid.rows.get(ix).and_then(|id| library.item(*id)), self.grid.parts.get(ix)) else {
             return div().into_any_element();
         };
         let id = item.id;
         let selected = self.selected == Some(id);
-        let open = self.open_hits.contains(&id);
+        let open = self.grid.open_hits.contains(&id);
         let strip = strip(parts.len(), columns, open);
         let reason = parts.is_empty().then(|| library.reason(id, &self.filter)).flatten();
         let notes: Vec<SharedString> =
@@ -165,7 +165,7 @@ impl LibraryView {
                                         })
                                         .disabled(open)
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.open_hits.insert(id);
+                                            this.grid.open_hits.insert(id);
                                             cx.notify();
                                         })),
                                 )

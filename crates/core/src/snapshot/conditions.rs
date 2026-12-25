@@ -97,12 +97,12 @@ impl Snapshot {
         }
     }
 
-    pub fn looks_for_parts(&self, filter: &Filter) -> bool {
+    pub(crate) fn looks_for_parts(&self, filter: &Filter) -> bool {
         let on_file = |tag| self.catalog.node_tags.iter().any(|link| link.tag_id == tag && link.blob_id.is_some());
         self.wanted(filter).names_parts() || filter.tag.is_some_and(on_file)
     }
 
-    pub fn parts(&self, id: ItemId, filter: &Filter) -> Vec<Part> {
+    pub(crate) fn parts(&self, id: ItemId, filter: &Filter) -> Vec<Part> {
         let wanted = self.wanted(filter);
         self.item(id).map(|item| self.wanted_parts(item, &wanted)).unwrap_or_default()
     }

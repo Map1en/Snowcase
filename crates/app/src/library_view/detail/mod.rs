@@ -12,14 +12,15 @@ pub(crate) use files::TreeNode;
 pub(crate) use license::{answer_label, item_label};
 #[cfg(test)]
 pub(crate) use note::NOTE_PAUSE;
+pub(crate) use note::NoteState;
 pub(crate) use page::PageView;
 pub(crate) use unity::Importing;
 
 use std::path::Path;
 
 use gpui_kit::component::button::*;
-use gpui_kit::component::input::Input;
-use gpui_kit::component::select::Select;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::*;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Snapshot, item_node};
@@ -42,6 +43,112 @@ pub(crate) const ATTRIBUTE_ROWS: [(FacetKey, &str); 7] = [
     (FacetKey::Role, "facet.role"),
     (FacetKey::Shop, "filter.shop"),
 ];
+
+pub(crate) struct DetailState {
+    tag_input: Entity<InputState>,
+    folder_input: Entity<InputState>,
+    booth_input: Entity<InputState>,
+    attribute_key: Choices,
+    pub(super) attribute_value: Entity<InputState>,
+    pub(super) page: Option<PageView>,
+    pub(super) importing: Option<Importing>,
+    adding_attribute: bool,
+    booth_status: Option<BoothStatus>,
+    open_nodes: HashSet<TreeNode>,
+    license_open: bool,
+    license_choice: usize,
+}
+
+impl DetailState {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<LibraryView>) -> Self {
+        Self {
+            tag_input: cx.new(|cx| InputState::new(window, cx)),
+            folder_input: cx.new(|cx| InputState::new(window, cx)),
+            booth_input: cx.new(|cx| InputState::new(window, cx)),
+            attribute_key: cx.new(|cx| SelectState::new(LibraryView::attribute_choices(cx), None, window, cx)),
+            attribute_value: cx.new(|cx| InputState::new(window, cx)),
+            page: None,
+            importing: None,
+            adding_attribute: false,
+            booth_status: None,
+            open_nodes: HashSet::new(),
+            license_open: false,
+            license_choice: 0,
+        }
+    }
+
+    pub(super) fn refresh_attributes(&self, window: &mut Window, cx: &mut Context<LibraryView>) {
+        let items = LibraryView::attribute_choices(cx);
+        self.attribute_key.update(cx, |select, cx| select.set_items(items, window, cx));
+    }
+
+    pub(super) fn localize(&self, window: &mut Window, cx: &mut Context<LibraryView>) {
+        set_placeholder(&self.tag_input, "tag.placeholder", window, cx);
+        set_placeholder(&self.folder_input, "folder.placeholder", window, cx);
+        set_placeholder(&self.booth_input, "booth.placeholder", window, cx);
+        set_placeholder(&self.attribute_value, "attribute.value", window, cx);
+    }
+
+    pub(super) fn subscriptions(&self, window: &mut Window, cx: &mut Context<LibraryView>) -> Vec<Subscription> {
+        vec![
+            cx.subscribe_in(&self.tag_input, window, |this, input, event, window, cx| {
+                let text = input.read(cx).value().to_string();
+                match event {
+                    InputEvent::PressEnter { .. } => {
+                        this.add_tag(text, cx);
+                        input.update(cx, |input, cx| input.set_value("", window, cx));
+                    }
+                    InputEvent::Change if text.contains(TAG_SEPARATORS) => {
+                        let mut parts: Vec<&str> = text.split(TAG_SEPARATORS).collect();
+                        let rest = parts.pop().unwrap_or_default().to_owned();
+                        for part in parts {
+                            this.add_tag(part.to_owned(), cx);
+                        }
+                        input.update(cx, |input, cx| input.set_value(rest, window, cx));
+                    }
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
+                }
+            }),
+            cx.subscribe_in(&self.booth_input, window, |this, input, event, _, cx| {
+                if let (InputEvent::PressEnter { .. }, Some(id)) = (event, this.selected) {
+                    let text = input.read(cx).value().to_string();
+                    this.link_booth(id, &text, cx);
+                }
+            }),
+            cx.subscribe_in(&self.attribute_value, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.save_attribute(window, cx);
+                }
+            }),
+            cx.subscribe_in(&self.folder_input, window, |this, input, event, window, cx| {
+                let (InputEvent::PressEnter { .. }, Some(id)) = (event, this.selected) else {
+                    return;
+                };
+                let name = input.read(cx).value();
+                this.edit(Edit::Folder, cx, move |library| {
+                    if let Some(folder) = library.create_folder(None, &name)? {
+                        library.put_in_folder(id, folder)?;
+                    }
+                    Ok(())
+                });
+                input.update(cx, |input, cx| input.set_value("", window, cx));
+            }),
+        ]
+    }
+
+    pub(super) fn forget_item(&mut self, window: &mut Window, cx: &mut Context<LibraryView>) {
+        for input in [&self.tag_input, &self.booth_input] {
+            input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        self.open_nodes.clear();
+        self.importing = None;
+        self.page = None;
+        self.license_choice = 0;
+        self.booth_status = None;
+        self.adding_attribute = false;
+    }
+}
 
 impl LibraryView {
     pub(crate) fn render_detail(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Option<AnyElement> {
@@ -250,16 +357,16 @@ impl LibraryView {
     }
 
     fn render_new_attribute(&self, cx: &Context<Self>) -> Div {
-        if !self.adding_attribute {
+        if !self.detail.adding_attribute {
             let open = Button::new("add-attribute")
                 .ghost()
                 .xsmall()
                 .icon(IconName::Plus)
                 .label(tr!(cx, "attribute.add"))
                 .on_click(cx.listener(|this, _, window, cx| {
-                    this.adding_attribute = true;
-                    this.attribute_value.update(cx, |input, cx| input.set_value("", window, cx));
-                    this.attribute_key.update(cx, |select, cx| select.set_selected_index(None, window, cx));
+                    this.detail.adding_attribute = true;
+                    this.detail.attribute_value.update(cx, |input, cx| input.set_value("", window, cx));
+                    this.detail.attribute_key.update(cx, |select, cx| select.set_selected_index(None, window, cx));
                     cx.notify();
                 }));
             return h_flex().child(open);
@@ -267,30 +374,29 @@ impl LibraryView {
         h_flex()
             .gap_2()
             .items_center()
-            .child(div().w(px(110.)).child(Select::new(&self.attribute_key).id("attribute-key").placeholder(tr!(cx, "attribute.which")).small()))
-            .child(div().flex_1().min_w_0().child(Input::new(&self.attribute_value).id("attribute-value").small()))
+            .child(div().w(px(110.)).child(Select::new(&self.detail.attribute_key).id("attribute-key").placeholder(tr!(cx, "attribute.which")).small()))
+            .child(div().flex_1().min_w_0().child(Input::new(&self.detail.attribute_value).id("attribute-value").small()))
             .child(Button::new("attribute-cancel").ghost().xsmall().icon(IconName::Close).on_click(cx.listener(|this, _, _, cx| {
-                this.adding_attribute = false;
+                this.detail.adding_attribute = false;
                 cx.notify();
             })))
     }
 
     pub(crate) fn save_attribute(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picked = self.attribute_key.read(cx).selected_value();
+        let picked = self.detail.attribute_key.read(cx).selected_value();
         let key = picked.and_then(|picked| ATTRIBUTE_ROWS.iter().find(|(key, _)| key.as_str() == picked)).map(|(key, _)| *key);
-        let value = self.attribute_value.read(cx).value().trim().to_owned();
+        let value = self.detail.attribute_value.read(cx).value().trim().to_owned();
         let (Some(id), Some(key)) = (self.selected, key.filter(|_| !value.is_empty())) else {
             return;
         };
-        self.adding_attribute = false;
-        self.attribute_value.update(cx, |input, cx| input.set_value("", window, cx));
+        self.detail.adding_attribute = false;
+        self.detail.attribute_value.update(cx, |input, cx| input.set_value("", window, cx));
         self.edit(Edit::Attribute, cx, move |library| library.add_attribute(id, key, &value));
         cx.notify();
     }
 
     pub(crate) fn show_attribute(&mut self, key: FacetKey, value: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.disk = None;
-        self.tag_manager = None;
+        self.show_library();
         self.filter.scope = snowcase_core::snapshot::Scope::All;
         let library = self.store.read(cx).snapshot();
         let is_shop = key == FacetKey::Shop

@@ -21,7 +21,7 @@ use super::edit::write_once;
 use crate::ingest::avatars::AVATAR_RULES;
 use crate::ingest::vn3::{PARSER_VERSION, Vn3License, parse_vn3};
 use crate::disk::natural_cmp;
-use crate::snapshot::{PackageSummary, item_node, record, thumb_path};
+use crate::snapshot::{Contents, item_node, thumb_path};
 
 const LICENSE_LIMIT: u64 = 4 * 1024 * 1024;
 const SHORTCUT_LIMIT: u64 = 64 * 1024;
@@ -230,7 +230,7 @@ impl Library {
                 member,
                 bytes,
                 fingerprint: fingerprint.clone(),
-                thumbs: self.thumbs_dir.clone(),
+                thumbs: self.dirs.thumbs.clone(),
             };
             let license = |member: Option<String>, bytes: u64| Task::License {
                 member,
@@ -249,7 +249,7 @@ impl Library {
                 member,
                 bytes,
                 fingerprint: fingerprint.clone(),
-                thumbs: self.thumbs_dir.clone(),
+                thumbs: self.dirs.thumbs.clone(),
             };
             let picture_scanned = |member: &str| {
                 self.package_key(blob.id, member).is_some_and(|key| self.pictures.contains_key(&key))
@@ -410,26 +410,12 @@ impl Library {
         self.cache.save_licenses(&scanned)?;
         self.cache.save_shortcuts(&shortcuts)?;
         self.cache.save_pictures(&pictures)?;
-        let snapshot = Arc::make_mut(&mut self.snapshot);
-        if !shortcuts.is_empty() {
-            let known = Arc::make_mut(&mut snapshot.shortcuts);
-            for scanned in shortcuts {
-                known.insert(scanned.key, scanned.booth_id.and_then(|id| u64::try_from(id).ok()));
-            }
-        }
-        let known = Arc::make_mut(&mut snapshot.pictures);
-        known.extend(pictures.into_iter().map(|picture| (picture.key, picture.thumb)));
-        let known = Arc::make_mut(&mut snapshot.licenses);
-        for (key, result) in licenses {
-            record(known, key, result.ok().flatten().map(Arc::new));
-        }
-        let summaries = Arc::make_mut(&mut snapshot.packages);
-        for scanned in &packages {
-            summaries.insert(scanned.key.clone(), Arc::new(PackageSummary::of(scanned)));
-        }
+        let licenses = licenses.into_iter().map(|(key, result)| (key, result.ok().flatten().map(Arc::new))).collect();
+        let contents = Contents::of(&packages, pictures, licenses, shortcuts);
         let mut touched: Vec<ItemId> = touched.into_iter().collect();
         touched.sort();
-        self.refresh_items(&touched)?;
+        let rows = self.store.load_items(&touched)?;
+        self.shown().learn(contents, &touched, rows);
         self.recognize(&touched)
     }
 

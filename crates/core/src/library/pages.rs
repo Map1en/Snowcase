@@ -1,13 +1,13 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use snowcase_booth::ListedPage;
-use snowcase_store::{StoreError, StoreKind};
+use snowcase_booth::{ListedPage, Listing};
+use snowcase_store::{ItemId, StoreError, StoreKind};
 
 use super::edit::write_once;
-use super::{Library, PAGES};
+use super::{Library, PAGES, Picture, StorePage};
+use crate::lookup::PageRead;
 use crate::snapshot::Snapshot;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,7 +33,7 @@ pub(super) fn kept_products(folder: &Path) -> HashSet<u64> {
 
 impl Snapshot {
     fn page_folder(&self, product: u64) -> PathBuf {
-        self.pages_dir.join(product.to_string())
+        self.dirs.pages.join(product.to_string())
     }
 
     pub fn has_page(&self, product: u64) -> bool {
@@ -83,7 +83,25 @@ impl Library {
         Ok(changed)
     }
 
-    pub fn note_missing_page(&mut self, product: u64) -> Result<(), StoreError> {
+    pub fn link_listing(&mut self, id: ItemId, listing: &Listing, cover: Option<&Picture>, small: Option<&Picture>) -> Result<(), StoreError> {
+        self.keep_page(&listing.page).ok();
+        self.link_booth(id, &StorePage::new(&listing.item, &listing.images), cover, small)
+    }
+
+    pub fn remember_listing(&mut self, id: ItemId, listing: &Listing) -> Result<(), StoreError> {
+        self.keep_page(&listing.page).ok();
+        self.remember_gallery(id, &listing.images)
+    }
+
+    pub fn apply_page_read(&mut self, product: u64, read: &PageRead) -> Result<(), StoreError> {
+        match read {
+            PageRead::Listed(listing) => self.keep_page(&listing.page).map(|_| ()),
+            PageRead::Gone => self.note_missing_page(product),
+            PageRead::Unread | PageRead::Halted(..) => Ok(()),
+        }
+    }
+
+    fn note_missing_page(&mut self, product: u64) -> Result<(), StoreError> {
         std::fs::create_dir_all(self.snapshot.page_folder(product))?;
         self.note_page(product);
         Ok(())
@@ -91,7 +109,7 @@ impl Library {
 
     fn note_page(&mut self, product: u64) {
         if !self.has_page(product) {
-            Arc::make_mut(&mut Arc::make_mut(&mut self.snapshot).pages).insert(product);
+            self.shown().note_page(product);
         }
     }
 }

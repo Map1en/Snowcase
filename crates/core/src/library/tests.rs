@@ -550,9 +550,9 @@ fn recent_and_unsorted_views_follow_dates_tags_and_collections() {
     let shown = |library: &Library, scope: Scope| titles(&library.query(&Filter::scope(scope), SortKey::Name)).join(" ");
     assert_eq!(library.count(&Scope::Recent), 3);
 
-    let snapshot = Arc::make_mut(&mut library.snapshot);
-    snapshot.catalog.items.iter_mut().find(|item| item.id == hair).unwrap().created_at -= 8 * 24 * 60 * 60 * 1000;
-    snapshot.reindex();
+    let mut catalog = library.catalog.clone();
+    catalog.items.iter_mut().find(|item| item.id == hair).unwrap().created_at -= 8 * 24 * 60 * 60 * 1000;
+    library.shown().replace_catalog(catalog, Vec::new());
     assert_eq!(shown(&library, Scope::Recent), "cover Gloves", "counted back from the newest item, not from today");
 
     let folder = library.create_folder(None, "Winter").unwrap().unwrap();

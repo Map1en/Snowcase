@@ -74,7 +74,7 @@ fn pending(store: &Entity<LibraryStore>, cx: &mut TestAppContext) -> usize {
     cx.foreground_executor().block_on(left).unwrap()
 }
 
-fn progress(store: &Entity<LibraryStore>, cx: &mut TestAppContext) -> super::Progress {
+fn progress(store: &Entity<LibraryStore>, cx: &mut TestAppContext) -> super::background::Progress {
     store.read_with(cx, |store, _| store.progress().clone())
 }
 
@@ -162,7 +162,7 @@ fn work_found_while_a_run_is_going_is_picked_up_when_it_ends(cx: &mut TestAppCon
     let root = assets.path().to_path_buf();
     store.update(cx, |store, cx| {
         store
-            .change(cx, move |library| library.scan_root(&root, snowcase_core::ingest::names::CodePage::Other))
+            .change(cx, move |library| library.scan_root(&root, snowcase_core::CodePage::Other))
             .detach();
         store.start_background(cx);
         store.resume_background(cx);
@@ -252,7 +252,7 @@ fn new_files_are_organized_before_the_remaining_packages_are_read(cx: &mut TestA
     let root = assets.path().to_path_buf();
     store.update(cx, |store, cx| {
         store
-            .change(cx, move |library| library.scan_root(&root, snowcase_core::ingest::names::CodePage::Other))
+            .change(cx, move |library| library.scan_root(&root, snowcase_core::CodePage::Other))
             .detach();
         store.start_background(cx);
         store.resume_background(cx);
@@ -343,7 +343,7 @@ fn a_change_on_disk_scans_only_its_folder_once_it_has_been_quiet(cx: &mut TestAp
     let (first, second) = (fixtures::packages(1), fixtures::packages(1));
     let Fixture { mut library, dir: _dir } = fixtures::empty();
     for folder in [&first, &second] {
-        library.scan_root(folder.path(), snowcase_core::ingest::names::CodePage::Other).unwrap();
+        library.scan_root(folder.path(), snowcase_core::CodePage::Other).unwrap();
     }
     let store = cx.new(|cx| LibraryStore::new(Ok(library), cx));
     let items = |cx: &mut TestAppContext| store.read_with(cx, |store, _| store.snapshot().unwrap().items().len());

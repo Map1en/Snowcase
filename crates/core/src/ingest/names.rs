@@ -38,7 +38,7 @@ fn is_kana(c: char) -> bool {
     ('\u{3040}'..='\u{30ff}').contains(&c)
 }
 
-pub fn repair_mojibake(name: &str, code_page: CodePage) -> Option<String> {
+pub(crate) fn repair_mojibake(name: &str, code_page: CodePage) -> Option<String> {
     let misread = code_page.misread_as()?;
     if name.is_ascii() || name.chars().any(is_kana) {
         return None;
@@ -97,11 +97,11 @@ fn find_version(name: &str) -> Option<(usize, usize, String)> {
     None
 }
 
-pub fn volume_stem(path: &str) -> Option<String> {
+pub(crate) fn volume_stem(path: &str) -> Option<String> {
     VOLUME.captures(path).map(|found| found[1].to_lowercase())
 }
 
-pub fn version_of(name: &str) -> Option<String> {
+pub(crate) fn version_of(name: &str) -> Option<String> {
     let name = base_name(name);
     let name = DATE.replace_all(&name, "${1}${3}");
     find_version(&name).map(|(_, _, text)| text)
@@ -119,7 +119,7 @@ pub fn tag_key(name: &str) -> String {
     name.trim().nfkc().collect::<String>().to_lowercase()
 }
 
-pub fn title_of(name: &str) -> String {
+pub(crate) fn title_of(name: &str) -> String {
     let stem = DUPLICATE.replace(&EXTENSIONS.replace(name, ""), "").into_owned();
     let title = without_versions(&stem);
     let title = SEPARATOR_RUN.replace_all(&title, |run: &regex::Captures| {
@@ -172,7 +172,7 @@ fn is_separator(c: char) -> bool {
     c.is_whitespace() || c.is_ascii_punctuation() || "【】「」『』・".contains(c)
 }
 
-pub fn name_key(name: &str) -> Option<String> {
+pub(crate) fn name_key(name: &str) -> Option<String> {
     let name = without_versions(&base_name(name));
     let mut stripped = false;
     let mut key = String::new();

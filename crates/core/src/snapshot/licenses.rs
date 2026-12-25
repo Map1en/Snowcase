@@ -6,9 +6,9 @@ use snowcase_store::{BlobId, ItemFile, ItemId, PackageKey};
 use super::Snapshot;
 use crate::ingest::vn3::{Vn3Answer, Vn3Item, Vn3License, Vn3Term};
 
-pub(crate) type Licenses = HashMap<String, Vec<(String, Option<Arc<Vn3License>>)>>;
+pub(super) type Licenses = HashMap<String, Vec<(String, Option<Arc<Vn3License>>)>>;
 
-pub(crate) fn record(licenses: &mut Licenses, key: PackageKey, license: Option<Arc<Vn3License>>) {
+pub(super) fn record(licenses: &mut Licenses, key: PackageKey, license: Option<Arc<Vn3License>>) {
     let rows = licenses.entry(key.fingerprint).or_default();
     rows.retain(|(member, _)| *member != key.member);
     rows.push((key.member, license));
@@ -121,7 +121,7 @@ impl Snapshot {
         found
     }
 
-    pub fn license_marks(&self, id: ItemId, conditions: &[LicenseCondition]) -> Option<LicenseMarks> {
+    pub(crate) fn license_marks(&self, id: ItemId, conditions: &[LicenseCondition]) -> Option<LicenseMarks> {
         let licenses = self.licenses_of(id);
         if licenses.is_empty() {
             return Some(LicenseMarks { unsure: true, ..LicenseMarks::default() });

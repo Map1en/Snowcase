@@ -5,7 +5,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use snowcase_core::BlobId;
-use snowcase_core::ingest::project::NotImported;
+use snowcase_core::unity::NotImported;
 use snowcase_core::snapshot::Snapshot;
 
 use crate::i18n::tr;
@@ -18,14 +18,14 @@ pub(crate) struct Importing {
 
 impl LibraryView {
     fn import(&mut self, project: PathBuf, file: PathBuf, package: (BlobId, String), cx: &mut Context<Self>) {
-        if let Some(importing) = &mut self.importing {
+        if let Some(importing) = &mut self.detail.importing {
             importing.result = None;
         }
         let sent = self.store.update(cx, |store, cx| store.import_into_unity(project, file, package.1.clone(), cx));
         cx.spawn(async move |this, cx| {
             let result = sent.await;
             this.update(cx, |this, cx| {
-                if let Some(importing) = this.importing.as_mut().filter(|importing| importing.package == package) {
+                if let Some(importing) = this.detail.importing.as_mut().filter(|importing| importing.package == package) {
                     importing.result = Some(result);
                 }
                 cx.notify();
@@ -36,15 +36,15 @@ impl LibraryView {
     }
 
     pub(crate) fn import_button(&self, ix: usize, package: (BlobId, String), cx: &Context<Self>) -> Button {
-        let open = self.importing.as_ref().is_some_and(|importing| importing.package == package);
+        let open = self.detail.importing.as_ref().is_some_and(|importing| importing.package == package);
         Button::new(("import", ix)).ghost().xsmall().label(tr!(cx, "unity.import")).selected(open).on_click(cx.listener(move |this, _, _, cx| {
-            this.importing = (!open).then(|| Importing { package: package.clone(), result: None });
+            this.detail.importing = (!open).then(|| Importing { package: package.clone(), result: None });
             cx.notify();
         }))
     }
 
     pub(crate) fn render_import(&self, file: &str, package: &(BlobId, String), library: &Snapshot, cx: &Context<Self>) -> Option<Div> {
-        let importing = self.importing.as_ref().filter(|importing| importing.package == *package)?;
+        let importing = self.detail.importing.as_ref().filter(|importing| importing.package == *package)?;
         let theme = cx.theme();
         let busy = self.store.read(cx).is_importing();
         let mut projects: Vec<_> = library.projects().filter(|project| !library.is_project_gone(project)).collect();

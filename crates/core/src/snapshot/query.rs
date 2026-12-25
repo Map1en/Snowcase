@@ -94,6 +94,11 @@ pub enum SortKey {
     Booth,
 }
 
+pub struct Listed {
+    pub rows: Vec<ItemId>,
+    pub parts: Option<Vec<Vec<Part>>>,
+}
+
 impl Snapshot {
     pub fn query(&self, filter: &Filter, sort: SortKey) -> Vec<&Item> {
         let wanted = self.wanted(filter);
@@ -165,7 +170,23 @@ impl Snapshot {
             && self.words_fit(item, wanted)
     }
 
-    pub fn relevance(&self, id: ItemId, search: &str, parts: &[Part]) -> u8 {
+    pub fn list(&self, filter: &Filter, sort: SortKey, reversed: bool) -> Listed {
+        let mut rows: Vec<ItemId> = self.query(filter, sort).into_iter().map(|item| item.id).collect();
+        if reversed {
+            rows.reverse();
+        }
+        if !self.looks_for_parts(filter) {
+            return Listed { rows, parts: None };
+        }
+        let mut found: Vec<(ItemId, Vec<Part>)> = rows.into_iter().map(|id| (id, self.parts(id, filter))).collect();
+        if !filter.search.trim().is_empty() {
+            found.sort_by_cached_key(|(id, parts)| self.relevance(*id, &filter.search, parts));
+        }
+        let (rows, parts) = found.into_iter().unzip();
+        Listed { rows, parts: Some(parts) }
+    }
+
+    pub(crate) fn relevance(&self, id: ItemId, search: &str, parts: &[Part]) -> u8 {
         let needle = search.trim().to_lowercase();
         match self.item(id) {
             Some(item) if item.title.to_lowercase().contains(&needle) => 0,

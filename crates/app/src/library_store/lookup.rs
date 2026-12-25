@@ -1,20 +1,19 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use futures::channel::oneshot;
 use gpui_kit::*;
-use snowcase_booth::{self as booth, Card, FetchError, Fetched, Listing};
+use snowcase_booth::Listing;
 use snowcase_core::{ItemId, StoreError};
-use snowcase_core::library::{Edit, Library, Picture, StorePage};
-use snowcase_core::lookup::{Lookup, LookupResult, Next, RETRIES, Status, Throttle};
+use snowcase_core::library::{Edit, Library, Picture};
+use snowcase_core::lookup::{Halt, Lookup, PageRead, Session, fetch_covers, fetch_listing, fetch_picture, take_next};
 
 use super::LibraryStore;
-use super::purchases::Account;
+use super::web::{Fetch, Online};
+use crate::platform::account::{Account, stored_account};
 
-pub type Fetch = Arc<dyn Fn(&str, bool) -> Result<Fetched, FetchError> + Send + Sync>;
-
-const CANDIDATES: usize = 3;
+const UNAVAILABLE: &str = "BOOTH is not available";
 
 #[derive(Clone)]
 pub struct BoothAccess {
@@ -28,23 +27,17 @@ pub struct BoothAccess {
 impl BoothAccess {
     pub fn online() -> Self {
         Self {
-            fetch: Arc::new(booth::get),
-            #[cfg(windows)]
-            account: Some(Arc::new(crate::booth_login::Stored)),
-            #[cfg(not(windows))]
-            account: None,
+            fetch: Arc::new(snowcase_booth::get),
+            account: stored_account(),
             start: Duration::from_secs(2),
             floor: Duration::from_millis(1500),
             pictures: Duration::from_millis(300),
         }
     }
-}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Halt {
-    Busy,
-    Refused,
-    Offline,
+    fn web(&self, cx: &App) -> Online {
+        Online { fetch: self.fetch.clone(), executor: cx.background_executor().clone() }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -87,19 +80,6 @@ impl Lookups {
     }
 }
 
-struct Session {
-    access: BoothAccess,
-    throttle: Throttle,
-    searches: HashMap<String, Vec<Card>>,
-    listings: HashMap<u64, Result<Listing, Status>>,
-}
-
-enum Failure {
-    Skip(Status),
-    Keep,
-    Halt(Halt, SystemTime),
-}
-
 impl LibraryStore {
     pub fn set_booth(&mut self, access: BoothAccess) {
         self.sync.signed_in = access.account.as_ref().is_some_and(|account| account.is_signed_in());
@@ -119,69 +99,48 @@ impl LibraryStore {
     }
 
     pub fn link_booth(&mut self, id: ItemId, booth_id: u64, cx: &mut Context<Self>) -> Task<Result<(), String>> {
-        let Some(access) = self.lookups.access.clone() else {
-            return Task::ready(Err("BOOTH is not available".to_owned()));
+        let fetch = async move |web: Online| {
+            let listing = fetch_listing(&web, booth_id).await?;
+            let covers = fetch_covers(&web, &listing.images).await?;
+            Ok((listing, covers))
         };
-        let fetched = cx.background_spawn(async move {
-            let listing = read_listing(&access.fetch, booth_id)?;
-            let (cover, small) = cover_pictures(&access.fetch, &listing.images)?;
-            Ok::<_, String>((StorePage::new(&listing.item, &listing.images), listing.page, cover, small))
-        });
-        let epoch = self.epoch;
-        cx.spawn(async move |this, cx| {
-            let (page, listed, cover, small) = fetched.await?;
-            let written = this
-                .update(cx, |this, cx| {
-                    let link = move |library: &mut Library| {
-                        library.keep_page(&listed).ok();
-                        library.undoable(Edit::Booth, |library| library.link_booth(id, &page, cover.as_ref(), small.as_ref()))
-                    };
-                    this.change_unless_restored(epoch, link, cx)
-                })
-                .map_err(|error| error.to_string())?;
-            written.await.ok_or_else(|| "the library could not be written".to_owned())
-        })
+        let link = move |library: &mut Library, (listing, (cover, small)): (Listing, (Option<Picture>, Option<Picture>))| {
+            library.undoable(Edit::Booth, |library| library.link_listing(id, &listing, cover.as_ref(), small.as_ref()))
+        };
+        self.write_fetched(fetch, link, cx)
     }
 
     pub fn list_gallery(&mut self, id: ItemId, cx: &mut Context<Self>) -> Task<Result<(), String>> {
-        let page = self.snapshot().and_then(|library| library.booth_id(id));
-        let (Some(access), Some(page)) = (self.lookups.access.clone(), page) else {
-            return Task::ready(Err("BOOTH is not available".to_owned()));
+        let Some(page) = self.snapshot().and_then(|library| library.booth_id(id)) else {
+            return Task::ready(Err(UNAVAILABLE.to_owned()));
         };
-        let fetched = cx.background_spawn(async move { read_listing(&access.fetch, page) });
-        let keep = move |library: &mut Library, listing: Listing| {
-            library.keep_page(&listing.page).ok();
-            library.remember_gallery(id, &listing.images)
-        };
-        self.write_fetched(fetched, keep, cx)
+        let fetch = async move |web: Online| fetch_listing(&web, page).await;
+        self.write_fetched(fetch, move |library, listing| library.remember_listing(id, &listing), cx)
     }
 
     pub fn keep_page_again(&mut self, product: u64, cx: &mut Context<Self>) -> Task<Result<bool, String>> {
-        let Some(access) = self.lookups.access.clone() else {
-            return Task::ready(Err("BOOTH is not available".to_owned()));
-        };
-        let fetched = cx.background_spawn(async move { read_listing(&access.fetch, product) });
-        self.write_fetched(fetched, |library, listing| library.keep_page(&listing.page), cx)
+        let fetch = async move |web: Online| fetch_listing(&web, product).await;
+        self.write_fetched(fetch, |library, listing| library.keep_page(&listing.page), cx)
     }
 
     pub fn fetch_gallery_picture(&mut self, id: ItemId, url: String, cx: &mut Context<Self>) -> Task<Result<(), String>> {
-        let Some(access) = self.lookups.access.clone() else {
-            return Task::ready(Err("BOOTH is not available".to_owned()));
-        };
         let target = url.clone();
-        let fetched = cx.background_spawn(async move { fetch_picture(&access.fetch, &target) });
-        self.write_fetched(fetched, move |library, picture| library.gallery_fetched(id, &url, picture.as_ref()), cx)
+        let fetch = async move |web: Online| fetch_picture(&web, &target).await;
+        self.write_fetched(fetch, move |library, picture| library.gallery_fetched(id, &url, picture.as_ref()), cx)
     }
 
     fn write_fetched<T: Send + 'static, W: Send + 'static>(
         &mut self,
-        fetched: Task<Result<T, String>>,
+        fetch: impl AsyncFnOnce(Online) -> Result<T, String> + 'static,
         write: impl FnOnce(&mut Library, T) -> Result<W, StoreError> + Send + 'static,
         cx: &mut Context<Self>,
     ) -> Task<Result<W, String>> {
-        let epoch = self.epoch;
+        let Some(access) = &self.lookups.access else {
+            return Task::ready(Err(UNAVAILABLE.to_owned()));
+        };
+        let (web, epoch) = (access.web(cx), self.epoch);
         cx.spawn(async move |this, cx| {
-            let fetched = fetched.await?;
+            let fetched = fetch(web).await?;
             let written = this
                 .update(cx, |this, cx| this.change_unless_restored(epoch, move |library| write(library, fetched), cx))
                 .map_err(|error| error.to_string())?;
@@ -265,7 +224,7 @@ impl LibraryStore {
         cx.notify();
     }
 
-    fn halt_lookups(&mut self, halt: Halt, until: SystemTime) {
+    fn note_halt(&mut self, halt: Halt, until: SystemTime) {
         if halt == Halt::Offline {
             self.lookups.failed.clear();
         }
@@ -290,6 +249,7 @@ impl LibraryStore {
         self.lookups.progress = LookupProgress { running: true, ..LookupProgress::default() };
         self.lookups.again = false;
         cx.notify();
+        let session = Session::new(access.web(cx), access.start, access.floor, access.pictures);
         let task = cx.spawn(async move |this, cx| {
             match listed.await {
                 Some((_, Some(until))) if SystemTime::now() < until => {
@@ -299,7 +259,7 @@ impl LibraryStore {
                     })
                     .ok();
                 }
-                Some((pending, _)) => run(&this, cx, access, pending).await,
+                Some((pending, _)) => run(&this, cx, session, pending).await,
                 None => {}
             }
             this.update(cx, |this, cx| {
@@ -325,19 +285,13 @@ impl LibraryStore {
     }
 }
 
-async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAccess, mut pending: Vec<Lookup>) {
+async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, mut session: Session<Online>, mut pending: Vec<Lookup>) {
     this.update(cx, |this, cx| {
         pending.retain(|lookup| !this.lookups.failed.contains(&lookup.item_id));
         this.lookups.progress.total = pending.len();
         cx.notify();
     })
     .ok();
-    let mut session = Session {
-        throttle: Throttle::new(access.start, access.floor),
-        access,
-        searches: HashMap::new(),
-        listings: HashMap::new(),
-    };
     loop {
         let fresh = this.update(cx, |this, _| std::mem::take(&mut this.lookups.fresh)).unwrap_or_default();
         let fresh: HashSet<ItemId> = fresh.into_iter().collect();
@@ -397,49 +351,34 @@ async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAc
             if this.read_with(cx, |this, _| this.lookups.again).unwrap_or(true) {
                 return;
             }
-            let read = listing(&mut session, product, cx).await;
-            let (kept, halted) = match this.update(cx, |this, cx| match read {
-                Err(Failure::Halt(halt, until)) => {
-                    this.halt_lookups(halt, until);
-                    let stop = move |library: &mut Library| if halt == Halt::Offline { Ok(()) } else { library.stop_lookups(until) };
-                    (this.change(cx, stop), true)
+            let read = session.read_page(product).await;
+            let halt = match read {
+                PageRead::Halted(halt, wait) => Some((halt, SystemTime::now() + wait)),
+                _ => None,
+            };
+            let kept = this.update(cx, |this, cx| {
+                if let Some((halt, until)) = halt {
+                    this.note_halt(halt, until);
+                    return this.change(cx, move |library| library.halt_lookups(halt, until));
                 }
-                read => {
-                    this.lookups.unread.insert(product);
-                    let keep = move |library: &mut Library| match read {
-                        Ok(listing) => library.keep_page(&listing.page).map(|_| ()),
-                        Err(Failure::Skip(Status::Gone)) => library.note_missing_page(product),
-                        Err(_) => Ok(()),
-                    };
-                    (this.change(cx, keep), false)
-                }
-            }) {
-                Ok(kept) => kept,
-                Err(_) => return,
+                this.lookups.unread.insert(product);
+                this.change(cx, move |library| library.apply_page_read(product, &read))
+            });
+            let Ok(kept) = kept else {
+                return;
             };
             kept.await;
-            if halted {
+            if halt.is_some() {
                 return;
             }
             continue;
         }
-        let first = this.update(cx, |this, _| {
-            let lookups = &this.lookups;
-            lookups.asked.iter().chain(&lookups.visible).chain(&lookups.order).copied().collect::<Vec<_>>()
-        });
-        let mut rank: HashMap<ItemId, usize> = HashMap::new();
-        for (ix, id) in first.unwrap_or_default().into_iter().enumerate() {
-            rank.entry(id).or_insert(ix);
-        }
-        let asked = this.update(cx, |this, _| this.lookups.asked.clone()).unwrap_or_default();
-        let next = (0..pending.len())
-            .min_by_key(|ix| {
-                let lookup = &pending[*ix];
-                let later = !lookup.others.is_empty() && !asked.contains(&lookup.item_id);
-                (later, !lookup.purchased, rank.get(&lookup.item_id).copied().unwrap_or(usize::MAX), *ix)
-            })
-            .unwrap_or(0);
-        let mut lookup = pending.remove(next);
+        let (asked, shown) = this
+            .read_with(cx, |this, _| (this.lookups.asked.clone(), [&this.lookups.visible[..], &this.lookups.order].concat()))
+            .unwrap_or_default();
+        let Some(mut lookup) = take_next(&mut pending, &asked, &shown) else {
+            return;
+        };
         let wanted = this.update(cx, |this, cx| {
             let now = this.snapshot().and_then(|library| library.pending_lookup(lookup.item_id));
             let wanted = now.is_some();
@@ -454,31 +393,22 @@ async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAc
         if !wanted.unwrap_or_default() {
             continue;
         }
-        let (result, halt) = match look_up(&mut session, &lookup, cx).await {
-            Ok(result) => (Some(result), None),
-            Err(Failure::Skip(status)) => (Some(skipped(status)), None),
-            Err(Failure::Keep) => (None, None),
-            Err(Failure::Halt(halt, until)) => {
-                let refused = halt == Halt::Refused && !lookup.others.is_empty();
-                (refused.then(|| LookupResult::Compared(lookup.others.clone())), Some((halt, until)))
-            }
-        };
+        let looked = session.look_up(&lookup).await;
+        let halt = looked.halt.map(|(halt, wait)| (halt, SystemTime::now() + wait));
         let id = lookup.item_id;
-        let status = result.as_ref().map(LookupResult::status);
-        if let Some(LookupResult::Candidates(cards)) = &result
-            && cards.len() > 1
-        {
-            pending.push(Lookup { others: cards.clone(), ..lookup.clone() });
-        } else if halt.is_none() {
+        let has_failed = looked.has_failed();
+        let second_round = looked.second_round(&lookup);
+        let more = usize::from(second_round.is_some());
+        if second_round.is_none() && halt.is_none() {
             this.update(cx, |this, _| this.lookups.asked.retain(|asked| *asked != id)).ok();
         }
-        let more = usize::from(matches!(&result, Some(LookupResult::Candidates(cards)) if cards.len() > 1));
+        pending.extend(second_round);
         let write = this.update(cx, |this, cx| {
             this.change(cx, move |library| {
-                if let Some((Halt::Busy | Halt::Refused, until)) = halt {
-                    library.stop_lookups(until)?;
+                if let Some((halt, until)) = halt {
+                    library.halt_lookups(halt, until)?;
                 }
-                match result {
+                match looked.result {
                     Some(result) => library.apply_lookup(lookup, result),
                     None => Ok(false),
                 }
@@ -491,13 +421,13 @@ async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAc
         let stop = this
             .update(cx, |this, cx| {
                 if let Some((halt, until)) = halt {
-                    this.halt_lookups(halt, until);
+                    this.note_halt(halt, until);
                 } else {
                     let lookups = &mut this.lookups;
                     lookups.progress.done += 1;
                     lookups.progress.total += more;
                     lookups.progress.linked += usize::from(linked);
-                    if matches!(status, Some(Status::Failed) | None) {
+                    if has_failed {
                         lookups.failed.insert(id);
                     }
                 }
@@ -509,157 +439,4 @@ async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, access: BoothAc
             return;
         }
     }
-}
-
-fn skipped(status: Status) -> LookupResult {
-    match status {
-        Status::NeedsLogin => LookupResult::NeedsLogin,
-        Status::Gone => LookupResult::Gone,
-        _ => LookupResult::Failed,
-    }
-}
-
-pub(super) async fn pause(cx: &mut AsyncApp, wait: Duration) {
-    if !wait.is_zero() {
-        cx.background_executor().timer(wait).await;
-    }
-}
-
-async fn request(session: &mut Session, url: String, cx: &mut AsyncApp) -> Result<Vec<u8>, Failure> {
-    for _ in 0..=RETRIES {
-        let wait = session.throttle.wait();
-        pause(cx, wait).await;
-        let fetch = session.access.fetch.clone();
-        let target = url.clone();
-        let reply = cx.background_spawn(async move { fetch(&target, false) }).await;
-        match session.throttle.record(reply.as_ref().map(|_| ())) {
-            Next::Continue => return reply.map(|fetched| fetched.bytes).map_err(|_| Failure::Skip(Status::Failed)),
-            Next::Retry(wait) => pause(cx, wait).await,
-            Next::Skip(status) => return Err(Failure::Skip(status)),
-            Next::Busy(wait) => return Err(Failure::Halt(Halt::Busy, SystemTime::now() + wait)),
-            Next::Refused(wait) => return Err(Failure::Halt(Halt::Refused, SystemTime::now() + wait)),
-            Next::Offline(wait) => return Err(Failure::Halt(Halt::Offline, SystemTime::now() + wait)),
-        }
-    }
-    Err(Failure::Skip(Status::Failed))
-}
-
-fn read_listing(fetch: &Fetch, product: u64) -> Result<Listing, String> {
-    let page = fetch(&booth::listing_url(product), false).map_err(|error| error.to_string())?;
-    booth::parse_listing(&String::from_utf8_lossy(&page.bytes))
-}
-
-fn fetch_picture(fetch: &Fetch, url: &str) -> Result<Option<Picture>, String> {
-    let fetched = match fetch(url, false) {
-        Err(FetchError::Status { code: 403, .. }) => fetch(url, true),
-        other => other,
-    };
-    match fetched {
-        Ok(Fetched { bytes, mime }) => {
-            let mime = if mime.starts_with("image/") { mime } else { "image/jpeg".to_owned() };
-            Ok(Some(Picture { bytes, mime }))
-        }
-        Err(FetchError::Status { .. }) => Ok(None),
-        Err(FetchError::Network(error)) => Err(error),
-    }
-}
-
-fn cover_pictures(fetch: &Fetch, images: &[String]) -> Result<(Option<Picture>, Option<Picture>), String> {
-    let Some((url, small_url)) = images.first().and_then(|url| Some((url, booth::small_image_url(url)?))) else {
-        return Ok((None, None));
-    };
-    let cover = fetch_picture(fetch, url)?;
-    let small = if cover.is_some() { fetch_picture(fetch, &small_url)? } else { None };
-    Ok((cover, small))
-}
-
-async fn listing(session: &mut Session, id: u64, cx: &mut AsyncApp) -> Result<Listing, Failure> {
-    if let Some(known) = session.listings.get(&id) {
-        return known.clone().map_err(Failure::Skip);
-    }
-    let read = match request(session, booth::listing_url(id), cx).await {
-        Ok(bytes) => booth::parse_listing(&String::from_utf8_lossy(&bytes)).map_err(|_| Status::Failed),
-        Err(Failure::Skip(status)) => Err(status),
-        Err(halt) => return Err(halt),
-    };
-    session.listings.insert(id, read.clone());
-    read.map_err(Failure::Skip)
-}
-
-async fn search(session: &mut Session, query: &str, cx: &mut AsyncApp) -> Result<Vec<Card>, Failure> {
-    let key = query.to_lowercase();
-    if let Some(known) = session.searches.get(&key) {
-        return Ok(known.clone());
-    }
-    let page = request(session, booth::search_url(query), cx).await?;
-    let cards = booth::parse_search(&String::from_utf8_lossy(&page));
-    session.searches.insert(key, cards.clone());
-    Ok(cards)
-}
-
-async fn compare_others(session: &mut Session, lookup: &Lookup, cx: &mut AsyncApp) -> Result<LookupResult, Failure> {
-    let mut unread = false;
-    for card in lookup.others.iter().skip(1) {
-        match listing(session, card.id, cx).await {
-            Ok(found) if lookup.confirms(&found) => {
-                return confirmed(session, found, cx).await.map_err(|failure| match failure {
-                    Failure::Skip(_) => Failure::Keep,
-                    other => other,
-                });
-            }
-            Ok(_) => {}
-            Err(Failure::Skip(status)) => unread |= status == Status::Failed,
-            Err(halt) => return Err(halt),
-        }
-    }
-    if unread {
-        return Err(Failure::Keep);
-    }
-    Ok(LookupResult::Compared(lookup.others.clone()))
-}
-
-async fn confirmed(session: &mut Session, found: Listing, cx: &mut AsyncApp) -> Result<LookupResult, Failure> {
-    pause(cx, session.access.pictures).await;
-    let fetch = session.access.fetch.clone();
-    let images = found.images.clone();
-    let (cover, small) = cx
-        .background_spawn(async move { cover_pictures(&fetch, &images) })
-        .await
-        .map_err(|_| Failure::Skip(Status::Failed))?;
-    Ok(LookupResult::Confirmed { listing: Box::new(found), cover, small })
-}
-
-async fn look_up(session: &mut Session, lookup: &Lookup, cx: &mut AsyncApp) -> Result<LookupResult, Failure> {
-    if !lookup.others.is_empty() {
-        return compare_others(session, lookup, cx).await;
-    }
-    if let Some(hint) = lookup.hint {
-        match listing(session, hint, cx).await {
-            Ok(found) if lookup.confirms(&found) => return confirmed(session, found, cx).await,
-            Ok(found) if lookup.purchased => {
-                let item = found.item;
-                return Ok(LookupResult::Candidates(vec![Card { id: item.id, name: item.name, shop: item.shop }]));
-            }
-            Err(failure) if lookup.purchased => return Err(failure),
-            Ok(_) | Err(Failure::Skip(Status::Gone | Status::NeedsLogin)) => {}
-            Err(failure) => return Err(failure),
-        }
-    }
-    let mut cards: Vec<Card> = Vec::new();
-    for query in &lookup.queries {
-        let mut found = lookup.same_shop_first(search(session, query, cx).await?);
-        found.truncate(CANDIDATES);
-        let Some(first) = found.first() else {
-            continue;
-        };
-        let first = listing(session, first.id, cx).await?;
-        if lookup.confirms(&first) {
-            return confirmed(session, first, cx).await;
-        }
-        cards = if cards.is_empty() { found } else { [&cards[..1], &found[..1], &cards[1..]].concat() };
-    }
-    let mut seen = HashSet::new();
-    cards.retain(|card| seen.insert(card.id));
-    cards.truncate(CANDIDATES);
-    Ok(if cards.is_empty() { LookupResult::NotFound } else { LookupResult::Candidates(cards) })
 }

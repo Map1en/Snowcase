@@ -7,6 +7,10 @@ use unicode_normalization::UnicodeNormalization;
 use crate::ingest::names::title_of;
 use crate::lookup::{download_key, download_name, loose};
 
+mod sync;
+
+pub use sync::{AccountReader, SyncError};
+
 type Owners = HashMap<String, Option<u64>>;
 
 #[derive(Debug, Default)]

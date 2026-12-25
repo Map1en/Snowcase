@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::Arc;
 
 use snowcase_booth::BoothItem;
 use snowcase_store::{BlobId, BlobKind, ConditionId, ConditionKind, FacetKey, FacetNode, FacetOrigin, FacetValue, FileImport, FolderId, ImageOrigin, ItemChanges, ItemId, LinkedBy, Media, RootId, Store, StoreError, StoreKind, TagId};
@@ -29,6 +28,10 @@ impl StorePage {
 pub struct Picture {
     pub bytes: Vec<u8>,
     pub mime: String,
+}
+
+pub(super) fn load_conditions(store: &mut Store) -> Result<Vec<Condition>, StoreError> {
+    Ok(store.load_conditions()?.into_iter().filter_map(Condition::restore).collect())
 }
 
 impl Library {
@@ -83,7 +86,7 @@ impl Library {
             Ok(added)
         })?;
         let tags = self.store.load_tags()?;
-        Arc::make_mut(&mut self.snapshot).catalog.tags = tags;
+        self.shown().set_tags(tags);
         let items: BTreeSet<ItemId> = nodes.iter().map(|node| node.item_id).collect();
         self.refresh_items(&items.into_iter().collect::<Vec<_>>())?;
         Ok(added)
@@ -113,7 +116,7 @@ impl Library {
         let links = self.snapshot.catalog.node_tags.iter().filter(|link| changed.contains(&link.tag_id));
         let items: BTreeSet<ItemId> = links.map(|link| link.item_id).collect();
         let tags = self.store.load_tags()?;
-        Arc::make_mut(&mut self.snapshot).catalog.tags = tags;
+        self.shown().set_tags(tags);
         self.refresh_items(&items.into_iter().collect::<Vec<_>>())
     }
 
@@ -166,7 +169,7 @@ impl Library {
 
     fn reload_folders(&mut self) -> Result<(), StoreError> {
         let folders = self.store.load_folders()?;
-        Arc::make_mut(&mut self.snapshot).catalog.folders = folders;
+        self.shown().set_folders(folders);
         Ok(())
     }
 
@@ -207,8 +210,8 @@ impl Library {
     }
 
     fn reload_conditions(&mut self) -> Result<(), StoreError> {
-        let stored = self.store.load_conditions()?;
-        Arc::make_mut(&mut self.snapshot).conditions = Arc::new(stored.into_iter().filter_map(Condition::restore).collect());
+        let conditions = load_conditions(&mut self.store)?;
+        self.shown().set_conditions(conditions);
         Ok(())
     }
 
@@ -257,7 +260,7 @@ impl Library {
 
     pub(super) fn save_picture(&self, picture: &Picture) -> Result<Media, StoreError> {
         let hash = blake3::hash(&picture.bytes).to_hex().to_string();
-        let path = media_path(&self.snapshot.media_dir, &hash, &picture.mime);
+        let path = media_path(&self.snapshot.dirs.media, &hash, &picture.mime);
         write_once(&path, &picture.bytes)?;
         Ok(Media {
             hash,
@@ -272,7 +275,7 @@ impl Library {
         let affected = self.items_in_root(root);
         let unused = self.store.remove_root(root)?;
         let roots = self.store.load_roots()?;
-        Arc::make_mut(&mut self.snapshot).catalog.roots = roots;
+        self.shown().set_roots(roots);
         self.pictures_changed(&affected, &unused)
     }
 
@@ -326,7 +329,7 @@ impl Library {
         self.write_facets(node, key, FacetOrigin::Auto, values)
     }
 
-    pub fn set_user_facets(
+    pub(crate) fn set_user_facets(
         &mut self,
         node: &FacetNode,
         key: FacetKey,

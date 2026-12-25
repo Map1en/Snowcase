@@ -1,17 +1,15 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use snowcase_store::{Blob, BlobId, BlobLocation, Catalog, Facet, FacetKey, FacetNode, FacetOrigin, Folder, FolderId, Item, ItemFile, ItemId, LocationState, NodeTag, PackageKey, Project, Root, RootId, Tag, TagId};
+use snowcase_store::{Blob, BlobId, BlobLocation, Facet, FacetKey, FacetNode, FacetOrigin, Folder, FolderId, Item, ItemFile, ItemId, LocationState, NodeTag, Root, RootId, Tag, TagId};
 
-use facts::facts_of;
-
-use crate::ingest::project::ProjectScan;
 use crate::library::Edit;
 use crate::lookup::{Lookup, LookupState, LookupSummary, Status};
-use crate::purchases::Purchases;
 
+mod change;
 mod conditions;
+mod data;
 mod disk;
 mod facts;
 mod hints;
@@ -25,16 +23,17 @@ mod tags;
 mod updates;
 
 pub use conditions::{Condition, Rule};
+pub use data::Data;
+pub(crate) use data::{Contents, Dirs};
 pub use disk::{DiskMark, DiskMarks};
 pub use facts::ItemFacts;
 pub use hints::{CopySource, ExtractedCopy, Hints};
 pub use licenses::{ItemLicense, LicenseCondition, LicenseMarks, Tone};
-pub(crate) use licenses::{Licenses, record};
 pub use packages::PackageSummary;
 pub use pictures::{GalleryPicture, ItemPicture, PictureSource};
 pub use projects::ProjectUse;
-pub(crate) use projects::{ProjectChecks, Uses, find_uses};
-pub use query::{Filter, Hit, Part, Scope, SortKey};
+pub(crate) use projects::{ProjectChecks, find_uses};
+pub use query::{Filter, Hit, Listed, Part, Scope, SortKey};
 pub use tags::TagUse;
 pub use updates::Update;
 
@@ -93,87 +92,19 @@ pub struct FolderRow<'a> {
 
 #[derive(Clone)]
 pub struct Snapshot {
-    pub(crate) catalog: Catalog,
-    pub(crate) facts: HashMap<ItemId, ItemFacts>,
-    pub(crate) packages: Arc<HashMap<PackageKey, Arc<PackageSummary>>>,
-    pub(crate) pictures: Arc<HashMap<PackageKey, Option<String>>>,
-    pub(crate) licenses: Arc<licenses::Licenses>,
-    pub(crate) lookups: Arc<HashMap<ItemId, LookupState>>,
-    pub(crate) shortcuts: Arc<HashMap<PackageKey, Option<u64>>>,
-    pub(crate) purchases: Arc<Purchases>,
-    pub(crate) conditions: Arc<Vec<Condition>>,
-    pub(crate) media_dir: PathBuf,
-    pub(crate) thumbs_dir: PathBuf,
-    pub(crate) gallery_dir: PathBuf,
-    pub(crate) pages_dir: PathBuf,
-    pub(crate) pages: Arc<HashSet<u64>>,
-    pub(crate) gallery: Arc<HashMap<u64, Vec<GalleryPicture>>>,
-    pub(crate) last_edit: Option<Edit>,
-    pub(crate) projects: Arc<Vec<Project>>,
-    pub(crate) project_scans: Arc<HashMap<String, Arc<ProjectScan>>>,
-    pub(crate) uses: Arc<Uses>,
-    pub(crate) project_checks: Option<Arc<ProjectChecks>>,
+    data: Data,
     index: index::Index,
 }
 
+impl Deref for Snapshot {
+    type Target = Data;
+
+    fn deref(&self) -> &Data {
+        &self.data
+    }
+}
+
 impl Snapshot {
-    pub(crate) fn new(catalog: Catalog) -> Self {
-        let facts = facts_of(&catalog, |_| true);
-        Self {
-            catalog,
-            facts,
-            packages: Arc::default(),
-            pictures: Arc::default(),
-            licenses: Arc::default(),
-            lookups: Arc::default(),
-            shortcuts: Arc::default(),
-            purchases: Arc::default(),
-            conditions: Arc::default(),
-            media_dir: PathBuf::new(),
-            thumbs_dir: PathBuf::new(),
-            gallery_dir: PathBuf::new(),
-            pages_dir: PathBuf::new(),
-            pages: Arc::default(),
-            gallery: Arc::default(),
-            last_edit: None,
-            projects: Arc::default(),
-            project_scans: Arc::default(),
-            uses: Arc::default(),
-            project_checks: None,
-            index: index::Index::default(),
-        }
-    }
-
-    pub(crate) fn apply_items(&mut self, ids: &[ItemId], rows: Catalog) {
-        let ids: HashSet<ItemId> = ids.iter().copied().collect();
-        let catalog = &mut self.catalog;
-        catalog.items.retain(|item| !ids.contains(&item.id));
-        catalog.sources.retain(|source| !ids.contains(&source.item_id));
-        catalog.files.retain(|file| !ids.contains(&file.item_id));
-        catalog.facets.retain(|facet| !ids.contains(&facet.item_id));
-        catalog.images.retain(|image| !ids.contains(&image.item_id));
-        catalog.node_tags.retain(|link| !ids.contains(&link.item_id));
-        catalog.item_folders.retain(|link| !ids.contains(&link.item_id));
-        upsert(&mut catalog.items, rows.items, |item| item.id);
-        upsert(&mut catalog.sources, rows.sources, |source| source.id);
-        upsert(&mut catalog.files, rows.files, |file| (file.item_id, file.blob_id));
-        upsert(&mut catalog.facets, rows.facets, |facet| facet.id);
-        let fetched: HashSet<BlobId> = rows.blobs.iter().map(|blob| blob.id).collect();
-        catalog.locations.retain(|location| !fetched.contains(&location.blob_id));
-        upsert(&mut catalog.blobs, rows.blobs, |blob| blob.id);
-        upsert(&mut catalog.locations, rows.locations, |location| location.id);
-        let referenced: HashSet<BlobId> = catalog.files.iter().map(|file| file.blob_id).collect();
-        catalog.blobs.retain(|blob| referenced.contains(&blob.id));
-        catalog.locations.retain(|location| referenced.contains(&location.blob_id));
-        upsert(&mut catalog.images, rows.images, |image| (image.item_id, image.position));
-        upsert(&mut catalog.node_tags, rows.node_tags, |link| link.id);
-        upsert(&mut catalog.item_folders, rows.item_folders, |link| (link.item_id, link.folder_id));
-        self.facts.retain(|id, _| !ids.contains(id));
-        self.facts
-            .extend(facts_of(&self.catalog, |id| ids.contains(&id)));
-        self.reindex();
-    }
-
     pub fn last_edit(&self) -> Option<Edit> {
         self.last_edit
     }
@@ -201,22 +132,22 @@ impl Snapshot {
     fn media_file(&self, hash: &str) -> Option<PathBuf> {
         let media = &self.catalog.media;
         let ix = media.binary_search_by(|media| media.hash.as_str().cmp(hash)).ok()?;
-        Some(media_path(&self.media_dir, hash, &media[ix].mime))
+        Some(media_path(&self.dirs.media, hash, &media[ix].mime))
     }
 
     pub fn preview_path(&self, hash: &str) -> PathBuf {
-        thumb_path(&self.thumbs_dir, hash)
+        thumb_path(&self.dirs.thumbs, hash)
     }
 
     pub fn lookup(&self, id: ItemId) -> Option<&LookupState> {
         self.lookups.get(&id)
     }
 
-    pub fn still_wants(&self, lookup: &Lookup) -> bool {
+    pub(crate) fn still_wants(&self, lookup: &Lookup) -> bool {
         self.item(lookup.item_id).is_some_and(|item| item.title == lookup.title) && !self.index.decided.contains(&lookup.item_id)
     }
 
-    pub fn may_be_on_booth(&self, id: ItemId) -> bool {
+    pub(crate) fn may_be_on_booth(&self, id: ItemId) -> bool {
         !self.index.decided.contains(&id) && self.lookup(id).is_some_and(|state| !state.candidates.is_empty())
     }
 
@@ -460,15 +391,6 @@ pub(crate) fn media_path(dir: &Path, hash: &str, mime: &str) -> PathBuf {
 
 pub fn shown_name(file: &ItemFile) -> &str {
     file.display_name.as_deref().unwrap_or(&file.file_name)
-}
-
-fn upsert<T, K: Ord>(rows: &mut Vec<T>, changed: Vec<T>, key: impl Fn(&T) -> K) {
-    for row in changed {
-        match rows.binary_search_by_key(&key(&row), &key) {
-            Ok(ix) => rows[ix] = row,
-            Err(ix) => rows.insert(ix, row),
-        }
-    }
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::Path;
+use std::sync::Arc;
 
 use snowcase_store::LocationState;
 use zip::write::SimpleFileOptions;
@@ -374,7 +375,7 @@ fn scanning_every_root_picks_up_new_files_and_skips_a_root_that_is_not_there() {
     write(fx.root(), "SAMPLE_CHOKER.rar", b"rar");
     write(fx.root(), "Hair.unitypackage", PACKAGE);
 
-    let report = fx.library.scan_roots(CodePage::SimplifiedChinese).unwrap();
+    let report = scan_all(&mut fx.library, None);
 
     assert_eq!((report.new_items, report.missing), (1, 0), "the missing root's files are not marked missing");
     assert_eq!(report.unsupported, [fx.root().join("SAMPLE_CHOKER.rar").to_string_lossy()]);
@@ -507,4 +508,52 @@ fn deleting_an_archive_together_with_its_tagged_copy_does_not_break_the_scan() {
     assert_eq!((report.missing, report.removed_copies), (1, 2));
     assert_eq!(fx.library.tags_on(&part)[0].name, "winter", "the tag waits with the missing archive");
     fx.scan();
+}
+
+#[test]
+fn only_finished_files_of_a_source_folder_outside_unity_projects_ask_for_a_scan() {
+    let roots = [(RootId(1), "d:/booth".to_owned()), (RootId(2), "d:/other".to_owned())];
+    let projects = ["d:/booth/my world".to_owned()];
+    for (path, expected) in [
+        ("D:\\BOOTH\\Coat.zip", Some(RootId(1))),
+        ("d:/other", Some(RootId(2))),
+        ("d:/booth/coat.zip.crdownload", None),
+        ("d:/booth/my world/library/x.bin", None),
+        ("d:/booth/my world 2/coat.zip", Some(RootId(1))),
+        ("d:/booth 2/coat.zip", None),
+    ] {
+        assert_eq!(changed_root(Path::new(path), &roots, &projects), expected, "{path}");
+    }
+}
+
+fn scan_all(library: &mut Library, added: Option<PathBuf>) -> ScanReport {
+    let mut plan = library.plan_scan(None, added);
+    plan.leave_offline();
+    let read = plan.read(CodePage::SimplifiedChinese);
+    library.apply_scans(read).unwrap()
+}
+
+#[test]
+fn a_folder_removed_during_the_scan_or_inside_another_one_is_not_written() {
+    let mut fx = fixture();
+    write(fx.assets.path(), "BOOTH/Hat.unitypackage", PACKAGE);
+    write(fx.assets.path(), "Other/Coat.unitypackage", b"coat");
+    let (booth, other) = (fx.assets.path().join("BOOTH"), fx.assets.path().join("Other"));
+    assert_eq!(scan_all(&mut fx.library, Some(booth.clone())).new_items, 1);
+    assert_eq!(scan_all(&mut fx.library, Some(booth.join("Sub"))), ScanReport::default(), "a folder that cannot be read is left out");
+    assert_eq!(scan_all(&mut fx.library, Some(fx.assets.path().to_path_buf())).new_items, 0, "it holds a folder that is already there");
+
+    let mut plan = fx.library.plan_scan(None, Some(other));
+    let root = fx.library.roots()[0].0.id;
+    assert_eq!(plan.asked(), HashSet::from([root]));
+    fs::rename(&booth, fx.assets.path().join("Away")).unwrap();
+    assert_eq!(plan.leave_offline(), [(root, booth.clone())]);
+    fs::rename(fx.assets.path().join("Away"), &booth).unwrap();
+    fx.library.apply_scans(plan.read(CodePage::Other)).unwrap();
+    assert_eq!((fx.library.items().len(), fx.library.roots().len()), (2, 2));
+
+    let read = fx.library.plan_scan(None, None).read(CodePage::Other);
+    fx.library.remove_root(root).unwrap();
+    fx.library.apply_scans(read).unwrap();
+    assert_eq!((fx.library.items().len(), fx.library.roots().len()), (1, 1), "the removed folder does not come back");
 }

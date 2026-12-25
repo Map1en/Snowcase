@@ -1,18 +1,12 @@
-use std::io::ErrorKind;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::*;
 use snowcase_core::ItemId;
-use snowcase_core::ingest::scan::readable;
-use snowcase_core::library::{CheckedCopies, check_copies, remove_empty_folders};
-use snowcase_core::snapshot::Snapshot;
+use snowcase_core::library::clean_copies;
 
 use super::LibraryStore;
-use crate::utils::recycle::Recycle;
-
-const LONGEST_PATH: usize = 259;
+use crate::platform::recycle::can_recycle;
 
 #[derive(Debug, Clone, Default)]
 pub struct Cleaning {
@@ -28,7 +22,7 @@ pub struct Cleaning {
 
 impl LibraryStore {
     #[cfg(test)]
-    pub fn set_recycle(&mut self, recycle: Option<Recycle>) {
+    pub fn set_recycle(&mut self, recycle: Option<crate::platform::recycle::Recycle>) {
         self.recycle = recycle;
     }
 
@@ -74,11 +68,11 @@ impl LibraryStore {
                 let Ok(Some((library, recycle, stop))) = now else {
                     break;
                 };
-                let (removed, kept) = cx.background_spawn(async move { clean(&library, id, &recycle, &stop) }).await;
+                let cleaned = cx.background_spawn(async move { clean_copies(&library, id, can_recycle, &*recycle, &stop) }).await;
                 let shown = this.update(cx, |this, cx| {
                     this.cleaning.done += 1;
-                    this.cleaning.removed += removed;
-                    this.cleaning.kept.extend(kept);
+                    this.cleaning.removed += cleaned.removed;
+                    this.cleaning.kept.extend(cleaned.kept);
                     cx.notify();
                 });
                 if shown.is_err() {
@@ -94,24 +88,4 @@ impl LibraryStore {
         })
         .detach();
     }
-}
-
-fn clean(library: &Snapshot, id: ItemId, recycle: &Recycle, stop: &AtomicBool) -> (usize, Vec<String>) {
-    let CheckedCopies { same, mut kept } = check_copies(&library.copies_from_zips(id), stop);
-    if stop.load(Ordering::Relaxed) {
-        return (0, Vec::new());
-    }
-    let (same, long): (Vec<_>, Vec<_>) = same.into_iter().partition(|path| path.to_string_lossy().encode_utf16().count() <= LONGEST_PATH);
-    if let Err(error) = recycle(&same) {
-        kept.push(error);
-    }
-    let roots: Vec<_> = library.root_paths().into_iter().map(|(_, root)| root).filter(|root| readable(root)).collect();
-    let is_gone = |path: &PathBuf| {
-        let missing = path.symlink_metadata().is_err_and(|error| error.kind() == ErrorKind::NotFound);
-        missing && roots.iter().any(|root| path.starts_with(root))
-    };
-    let (gone, left): (Vec<_>, Vec<_>) = same.into_iter().partition(is_gone);
-    kept.extend(left.iter().chain(&long).map(|path| path.display().to_string()));
-    remove_empty_folders(&roots, &gone);
-    (gone.len(), kept)
 }

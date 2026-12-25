@@ -53,11 +53,11 @@ impl Snapshot {
     }
 
     pub fn library_dir(&self) -> PathBuf {
-        self.media_dir.parent().map(PathBuf::from).unwrap_or_default()
+        self.dirs.media.parent().map(PathBuf::from).unwrap_or_default()
     }
 
     pub fn cache_dirs(&self) -> [PathBuf; 2] {
-        [self.thumbs_dir.clone(), self.gallery_dir.clone()]
+        [self.dirs.thumbs.clone(), self.dirs.gallery.clone()]
     }
 
     pub fn pictures(&self, id: ItemId) -> Vec<ItemPicture> {
@@ -82,7 +82,7 @@ impl Snapshot {
             pictures.push(ItemPicture {
                 source: PictureSource::Store { url: picture.url.clone(), missing: picture.missing },
                 hash: picture.file.as_ref().map(|(hash, _)| hash.clone()),
-                path: picture.file.as_ref().map(|(hash, mime)| media_path(&self.gallery_dir, hash, mime)).filter(|path| path.exists()),
+                path: picture.file.as_ref().map(|(hash, mime)| media_path(&self.dirs.gallery, hash, mime)).filter(|path| path.exists()),
                 cover: false,
             });
         }

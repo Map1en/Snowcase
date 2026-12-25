@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use snowcase_formats::{picture_mime, shrink_picture};
 use snowcase_store::{ImageOrigin, ItemId, Media, PackageKey, StoreError, StoredPicture};
@@ -56,13 +55,13 @@ impl Library {
 
     pub(super) fn pictures_changed(&mut self, ids: &[ItemId], unused: &[Media]) -> Result<(), StoreError> {
         let media = self.store.load_media()?;
-        Arc::make_mut(&mut self.snapshot).catalog.media = media;
+        self.shown().set_media(media);
         self.refresh_items(ids)?;
         self.discard_media(unused);
         Ok(())
     }
 
-    pub fn remember_gallery(&mut self, id: ItemId, urls: &[String]) -> Result<(), StoreError> {
+    pub(super) fn remember_gallery(&mut self, id: ItemId, urls: &[String]) -> Result<(), StoreError> {
         let Some(page) = self.booth_id(id) else {
             return Ok(());
         };
@@ -97,7 +96,7 @@ impl Library {
         let file = match picture {
             Some(picture) => {
                 let hash = blake3::hash(&picture.bytes).to_hex().to_string();
-                write_once(&media_path(&self.snapshot.gallery_dir, &hash, &picture.mime), &picture.bytes)?;
+                write_once(&media_path(&self.snapshot.dirs.gallery, &hash, &picture.mime), &picture.bytes)?;
                 Some((hash, picture.mime.clone()))
             }
             None => None,
@@ -120,18 +119,18 @@ impl Library {
             })
             .collect();
         self.cache.save_gallery(i64::try_from(page).unwrap_or_default(), &stored)?;
-        Arc::make_mut(&mut Arc::make_mut(&mut self.snapshot).gallery).insert(page, pictures);
+        self.shown().save_gallery(page, pictures);
         Ok(())
     }
 
     pub fn clear_cache(&mut self) -> Result<(), StoreError> {
-        for dir in [&self.snapshot.thumbs_dir, &self.snapshot.gallery_dir] {
+        for dir in [&self.snapshot.dirs.thumbs, &self.snapshot.dirs.gallery] {
             if dir.exists() {
                 std::fs::remove_dir_all(dir)?;
             }
         }
         self.cache.forget_gallery()?;
-        Arc::make_mut(&mut self.snapshot).gallery = Arc::default();
+        self.shown().clear_gallery();
         self.check_thumbs();
         Ok(())
     }
@@ -139,7 +138,7 @@ impl Library {
     pub fn check_thumbs(&mut self) {
         self.recover_media();
         self.empty_old_trash();
-        let folders = std::fs::read_dir(&self.snapshot.thumbs_dir).into_iter().flatten().flatten();
+        let folders = std::fs::read_dir(&self.snapshot.dirs.thumbs).into_iter().flatten().flatten();
         let made: HashSet<String> = folders
             .flat_map(|folder| std::fs::read_dir(folder.path()).into_iter().flatten().flatten())
             .filter_map(|file| file.file_name().to_str()?.strip_suffix(".png").map(str::to_owned))
@@ -160,9 +159,7 @@ impl Library {
             .map(|(key, _)| key.clone())
             .collect();
         if !gone.is_empty() {
-            let snapshot = Arc::make_mut(&mut self.snapshot);
-            Arc::make_mut(&mut snapshot.pictures).retain(|key, _| !gone.contains(key));
-            snapshot.reindex();
+            self.shown().forget_pictures(&gone);
         }
     }
 }

@@ -10,12 +10,12 @@ use flate2::write::GzEncoder;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use snowcase_core::FileKind;
-use snowcase_core::ingest::files::FileInfo;
-use snowcase_core::ingest::vn3::parse_vn3;
+use snowcase_core::FileInfo;
+use snowcase_core::parse_vn3;
 use snowcase_core::library::{Done, Library, Outcome, Task, run};
 use snowcase_core::snapshot::item_node;
 use snowcase_core::{FacetKey, FacetValue, FolderId};
-use snowcase_core::ingest::names::CodePage;
+use snowcase_core::CodePage;
 
 const NOUNS: [&str; 8] = [
     "Avatar", "Outfit", "Earrings", "Hair", "Shader", "Tool", "Textures", "Set",

@@ -7,6 +7,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use snowcase_core::library::folder_size;
+use snowcase_core::purchases::SyncError;
 use snowcase_core::{Backup, StoreError, list_backups};
 
 use super::Shell;
@@ -186,10 +187,10 @@ impl Shell {
             let note = store.sync_note().map(|note| match note {
                 SyncNote::Reading(page) => tr!(cx, "purchases.reading", page = page),
                 SyncNote::Done { products, matched } => tr!(cx, "purchases.done", products = products, matched = matched),
-                SyncNote::Expired => tr!(cx, "purchases.expired"),
-                SyncNote::Refused => tr!(cx, "purchases.refused"),
-                SyncNote::Unreadable(code) => tr!(cx, "purchases.failed", error = format!("HTTP {code}")),
-                SyncNote::Failed(error) => tr!(cx, "purchases.failed", error = error),
+                SyncNote::Stopped(SyncError::Expired) => tr!(cx, "purchases.expired"),
+                SyncNote::Stopped(SyncError::Refused) => tr!(cx, "purchases.refused"),
+                SyncNote::Stopped(SyncError::Unreadable(code)) => tr!(cx, "purchases.failed", error = format!("HTTP {code}")),
+                SyncNote::Stopped(SyncError::Failed(error)) => tr!(cx, "purchases.failed", error = error),
             });
             row("".into())
                 .child(

@@ -28,8 +28,8 @@ pub(crate) struct Tree<'a> {
 impl LibraryView {
     pub(crate) fn render_files(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let row = self.rows.iter().position(|row| *row == id);
-        let shown = self.part.as_ref().or_else(|| self.parts.get(row?)?.first()).map(|part| part.path.clone());
+        let row = self.grid.rows.iter().position(|row| *row == id);
+        let shown = self.part.as_ref().or_else(|| self.grid.parts.get(row?)?.first()).map(|part| part.path.clone());
         let hit = if shown.is_none() { library.reason(id, &self.filter) } else { None };
         let hit_path = match &hit {
             _ if shown.is_some() => shown.clone(),
@@ -141,7 +141,7 @@ impl LibraryView {
                 let package = (file.blob.id, member.unwrap_or_default().to_owned());
                 let node: TreeNode = (package.0, package.1.clone(), String::new());
                 let hit = hit_path.as_deref().filter(|path| summary.paths.iter().any(|own| own == path));
-                let open = self.open_nodes.contains(&node) || hit.is_some();
+                let open = self.detail.open_nodes.contains(&node) || hit.is_some();
                 let text = format!("{} {}", if open { "▾" } else { "▸" }, package_label(member, summary, cx));
                 let source = present.as_ref().filter(|_| can_import && summary.error.is_none());
                 list = list.child(
@@ -222,7 +222,7 @@ impl LibraryView {
             store.snapshot().map(|library| library.loose_files()).into_iter().flatten().filter(|file| !file.present).collect();
         let epoch = store.epoch();
         let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
-        self.notice = None;
+        self.status.show(None);
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;
@@ -238,7 +238,7 @@ impl LibraryView {
             };
             if moved.await == Some(0) {
                 this.update(cx, |this, cx| {
-                    this.notice = Some("status.not_found_again");
+                    this.status.show(Some("status.not_found_again"));
                     cx.notify();
                 })
                 .ok();
@@ -248,8 +248,8 @@ impl LibraryView {
     }
 
     pub(crate) fn toggle_node(&mut self, node: TreeNode, cx: &mut Context<Self>) {
-        if !self.open_nodes.remove(&node) {
-            self.open_nodes.insert(node);
+        if !self.detail.open_nodes.remove(&node) {
+            self.detail.open_nodes.insert(node);
         }
         cx.notify();
     }
@@ -261,7 +261,7 @@ impl LibraryView {
         let mut out = Vec::new();
         for child in entries.folders {
             let node: TreeNode = (tree.blob, tree.member.clone(), child.clone());
-            let open = self.open_nodes.contains(&node) || tree.hit.is_some_and(|hit| package_tree::holds(&child, hit));
+            let open = self.detail.open_nodes.contains(&node) || tree.hit.is_some_and(|hit| package_tree::holds(&child, hit));
             let name = format!("{} {}", if open { "▾" } else { "▸" }, package_tree::shown(&child, folder));
             out.push(
                 div()

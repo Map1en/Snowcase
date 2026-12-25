@@ -16,47 +16,35 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
-use gpui_kit::component::select::{SelectEvent, SelectItem, SelectState};
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::select::{SelectItem, SelectState};
 use gpui_kit::component::*;
 use gpui_kit::*;
-use snowcase_core::ingest::files::{collect_files, inspect_file};
-use snowcase_core::library::{Edit, Library, below, comparable};
-use snowcase_core::snapshot::{Filter, Part, Scope, SortKey};
+use snowcase_core::library::{Edit, Library};
+use snowcase_core::snapshot::{Filter, Part, Scope};
 use snowcase_core::{FacetKey, FacetNode, ProjectId, FolderId, ItemId, StoreError, TagId};
 
 use crate::i18n::{Locale, tr};
 use crate::library_store::{LibraryChanged, LibraryStore};
-use crate::utils::prefs;
 
 pub(crate) use nav::folder_name as project_name;
 pub(crate) use widgets::format_size;
-pub(crate) use detail::{BoothStatus, Importing, PageView, TreeNode, answer_label, item_label};
+pub(crate) use detail::{answer_label, item_label};
+
+use conditions::ConditionState;
+use detail::{DetailState, NoteState};
+use disk::DiskState;
+use grid::GridState;
+use nav::NavState;
+use organize::OrganizeState;
+use status_bar::StatusState;
+use tag_manager::TagState;
+use top_bar::TopBarState;
+use viewer::ViewerState;
 
 actions!(library, [UndoEdit]);
 
 pub(crate) const RESCAN_AFTER: Duration = Duration::from_secs(60);
-
-pub(crate) const VIEW_PREFS: &str = "library.view";
-
-pub(crate) const DIR_PREFS: &str = "library.open_dirs";
-
-pub(crate) const COLUMN_WIDTHS: [f32; 5] = [140., 70., 110., 80., 110.];
-
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-pub(crate) struct ViewPrefs {
-    list_view: bool,
-    sort: SortKey,
-    reversed: bool,
-    widths: [f32; 5],
-}
-
-impl Default for ViewPrefs {
-    fn default() -> Self {
-        Self { list_view: false, sort: SortKey::Added, reversed: false, widths: COLUMN_WIDTHS }
-    }
-}
 
 pub(crate) const TAG_SEPARATORS: [char; 3] = [',', '，', '、'];
 
@@ -78,6 +66,11 @@ impl SelectItem for Choice {
     }
 }
 
+fn set_placeholder(input: &Entity<InputState>, key: &'static str, window: &mut Window, cx: &mut Context<LibraryView>) {
+    let placeholder = tr!(cx, key);
+    input.update(cx, |input, cx| input.set_placeholder(placeholder, window, cx));
+}
+
 pub(crate) type Choices = Entity<SelectState<Vec<Choice>>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,72 +83,21 @@ pub(crate) enum FilterField {
 pub struct LibraryView {
     store: Entity<LibraryStore>,
     filter: Filter,
-    sort: SortKey,
-    reversed: bool,
-    list_view: bool,
-    widths: [f32; 5],
-    resize_origin: Option<(Pixels, f32)>,
-    nav_open: bool,
-    more_filters: bool,
-    rows: Vec<ItemId>,
-    parts: Vec<Vec<Part>>,
-    open_hits: HashSet<ItemId>,
     selected: Option<ItemId>,
     part: Option<Part>,
-    looking_for_parts: bool,
     chosen: BTreeSet<FacetNode>,
-    draft: Option<conditions::Draft>,
-    editing_conditions: bool,
-    saving_condition: bool,
-    condition_name: Entity<InputState>,
-    condition_words: Entity<InputState>,
-    batch_input: Entity<InputState>,
-    batch_folder: Choices,
-    grid_width: Pixels,
-    visible: std::ops::Range<usize>,
-    grid_scroll: VirtualListScrollHandle,
-    listed: Option<(Filter, SortKey, bool)>,
-    search: Entity<InputState>,
-    tag_input: Entity<InputState>,
-    folder_input: Entity<InputState>,
-    booth_input: Entity<InputState>,
-    booth_status: Option<BoothStatus>,
-    note_input: Entity<TextareaState>,
-    unsaved_notes: HashMap<ItemId, (u64, String)>,
-    note_edits: u64,
-    closing: bool,
-    note_pause: Option<Task<()>>,
-    all_tags: bool,
-    tag_manager: Option<tag_manager::TagManager>,
-    viewer: Option<viewer::Viewer>,
-    viewer_focus: FocusHandle,
     focus: FocusHandle,
-    adding_attribute: bool,
-    attribute_key: Choices,
-    attribute_value: Entity<InputState>,
-    tag_find: Entity<InputState>,
-    tag_rename: Entity<InputState>,
-    folder_rename: Entity<InputState>,
-    renaming_folder: Option<FolderId>,
-    selects: Vec<(FilterField, Choices)>,
-    pending_imports: usize,
-    last_failures: usize,
-    outside: usize,
-    notice: Option<&'static str>,
-    open_nodes: HashSet<TreeNode>,
-    importing: Option<Importing>,
-    page: Option<PageView>,
-    open_dirs: BTreeSet<disk::DirKey>,
-    listings: HashMap<disk::DirKey, disk::Listing>,
-    loading_dirs: HashSet<disk::DirKey>,
-    disk: Option<disk::DirKey>,
-    disk_scroll: VirtualListScrollHandle,
-    disk_marks: Vec<snowcase_core::snapshot::DiskMarks>,
-    disk_selected: Option<usize>,
-    license_open: bool,
-    license_choice: usize,
-    license_filter_open: bool,
-    license_item: Choices,
+    grid: GridState,
+    top_bar: TopBarState,
+    conditions: ConditionState,
+    organize: OrganizeState,
+    nav: NavState,
+    detail: DetailState,
+    note: NoteState,
+    tags: TagState,
+    viewer: ViewerState,
+    disk: DiskState,
+    status: StatusState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -163,7 +105,7 @@ impl Render for LibraryView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let store = self.store.read(cx);
         let library = store.snapshot();
-        let nav = library.filter(|_| self.nav_open).map(|library| self.render_nav(library, cx));
+        let nav = library.filter(|_| self.top_bar.nav_open).map(|library| self.render_nav(library, cx));
         let detail = self
             .selected
             .zip(library)
@@ -185,44 +127,67 @@ impl Render for LibraryView {
                     .flex_1()
                     .min_h_0()
                     .children(nav)
-                    .child(match (&self.tag_manager, library) {
+                    .child(match (&self.tags.manager, library) {
                         (Some(manager), Some(library)) => self.render_tag_manager(manager, library, cx),
-                        _ if self.disk.is_some() => self.render_disk(cx),
+                        _ if self.disk.is_open() => self.render_disk(cx),
                         _ => self.render_main(store, cx),
                     })
                     .children(detail),
             )
             .child(self.render_status(store, cx))
-            .children(self.viewer.as_ref().zip(library).map(|(viewer, library)| self.render_viewer(viewer, library, cx)))
+            .children(self.viewer.open.as_ref().zip(library).map(|(viewer, library)| self.render_viewer(viewer, library, cx)))
     }
 }
 
 impl LibraryView {
     pub fn new(store: Entity<LibraryStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx));
-        let tag_input = cx.new(|cx| InputState::new(window, cx));
-        let folder_input = cx.new(|cx| InputState::new(window, cx));
-        let booth_input = cx.new(|cx| InputState::new(window, cx));
-        let attribute_key = cx.new(|cx| SelectState::new(Self::attribute_choices(cx), None, window, cx));
-        let attribute_value = cx.new(|cx| InputState::new(window, cx));
-        let tag_find = cx.new(|cx| InputState::new(window, cx));
-        let tag_rename = cx.new(|cx| InputState::new(window, cx));
-        let folder_rename = cx.new(|cx| InputState::new(window, cx));
-        let note_input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6));
-        let batch_input = cx.new(|cx| InputState::new(window, cx));
-        let condition_name = cx.new(|cx| InputState::new(window, cx));
-        let condition_words = cx.new(|cx| InputState::new(window, cx));
-        let batch_folder = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
-        let selects: Vec<(FilterField, Choices)> =
-            [FilterField::Target, FilterField::Shop, FilterField::Tag]
-                .into_iter()
-                .map(|field| (field, cx.new(|cx| SelectState::new(Vec::new(), None, window, cx))))
-                .collect();
-        let license_item = cx.new(|cx| SelectState::new(license_filter::license_item_choices(cx), None, window, cx));
-        let mut subscriptions = vec![
-            cx.subscribe_in(&license_item, window, |_, _, _: &SelectEvent<Vec<Choice>>, _, cx| cx.notify()),
-            cx.observe(&store, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&store, window, |this, _, _: &LibraryChanged, window, cx| {
+        let mut view = Self {
+            filter: Filter::default(),
+            selected: None,
+            part: None,
+            chosen: BTreeSet::new(),
+            focus: cx.focus_handle(),
+            grid: GridState::new(cx),
+            top_bar: TopBarState::new(window, cx),
+            conditions: ConditionState::new(window, cx),
+            organize: OrganizeState::new(window, cx),
+            nav: NavState::new(window, cx),
+            detail: DetailState::new(window, cx),
+            note: NoteState::new(window, cx),
+            tags: TagState::new(window, cx),
+            viewer: ViewerState::new(cx),
+            disk: DiskState::new(),
+            status: StatusState::default(),
+            _subscriptions: Self::follow(&store, window, cx),
+            store,
+        };
+        let panels = [
+            view.top_bar.subscriptions(window, cx),
+            view.conditions.subscriptions(window, cx),
+            view.organize.subscriptions(window, cx),
+            view.nav.subscriptions(window, cx),
+            view.detail.subscriptions(window, cx),
+            view.note.subscriptions(window, cx),
+            view.tags.subscriptions(window, cx),
+        ];
+        view._subscriptions.extend(panels.into_iter().flatten());
+        view.apply_locale(window, cx);
+        view.refresh_choices(window, cx);
+        view.refresh(cx);
+        view.scan(None, cx);
+        cx.bind_keys([KeyBinding::new(if cfg!(target_os = "macos") { "cmd-z" } else { "ctrl-z" }, UndoEdit, Some("Library"))]);
+        view.focus.focus(window, cx);
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            weak.update(cx, |this, cx| this.may_close(window, cx)).unwrap_or(true)
+        });
+        view
+    }
+
+    fn follow(store: &Entity<LibraryStore>, window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
+        vec![
+            cx.observe(store, |_, _, cx| cx.notify()),
+            cx.subscribe_in(store, window, |this, _, _: &LibraryChanged, window, cx| {
                 this.refresh_choices(window, cx);
                 this.refresh(cx);
                 this.refresh_tags(cx);
@@ -244,211 +209,16 @@ impl LibraryView {
                 this.refresh_choices(window, cx);
                 this.refresh(cx);
             }),
-            cx.subscribe_in(&search, window, |this, input, event, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.filter.search = input.read(cx).value().to_string();
-                    this.open_hits.clear();
-                    this.part = None;
-                    this.refresh(cx);
-                }
-            }),
-            cx.subscribe_in(&tag_input, window, |this, input, event, window, cx| {
-                let text = input.read(cx).value().to_string();
-                match event {
-                    InputEvent::PressEnter { .. } => {
-                        this.add_tag(text, cx);
-                        input.update(cx, |input, cx| input.set_value("", window, cx));
-                    }
-                    InputEvent::Change if text.contains(TAG_SEPARATORS) => {
-                        let mut parts: Vec<&str> = text.split(TAG_SEPARATORS).collect();
-                        let rest = parts.pop().unwrap_or_default().to_owned();
-                        for part in parts {
-                            this.add_tag(part.to_owned(), cx);
-                        }
-                        input.update(cx, |input, cx| input.set_value(rest, window, cx));
-                    }
-                    InputEvent::Change => cx.notify(),
-                    _ => {}
-                }
-            }),
-            cx.subscribe_in(&booth_input, window, |this, input, event, _, cx| {
-                if let (InputEvent::PressEnter { .. }, Some(id)) = (event, this.selected) {
-                    let text = input.read(cx).value().to_string();
-                    this.link_booth(id, &text, cx);
-                }
-            }),
-            cx.subscribe_in(&attribute_value, window, |this, _, event, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    this.save_attribute(window, cx);
-                }
-            }),
-            cx.subscribe_in(&tag_find, window, |this, _, event, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.refresh_tags(cx);
-                }
-            }),
-            cx.subscribe_in(&tag_rename, window, |this, _, event, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    this.finish_rename(window, cx);
-                }
-            }),
-            cx.subscribe_in(&folder_rename, window, |this, _, event, _, cx| {
-                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                    this.finish_folder_rename(cx);
-                }
-            }),
-            cx.subscribe_in(&note_input, window, |this, _, event, _, cx| this.note_typed(event, cx)),
-            cx.subscribe_in(&condition_name, window, |this, _, event, window, cx| this.draft_typed(event, window, cx)),
-            cx.subscribe_in(&condition_words, window, |this, _, event, window, cx| this.draft_typed(event, window, cx)),
-            cx.subscribe_in(&batch_input, window, |this, _, event, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    this.tag_chosen(window, cx);
-                }
-            }),
-            cx.subscribe_in(&batch_folder, window, |this, select, event: &SelectEvent<Vec<Choice>>, window, cx| {
-                let SelectEvent::Confirm(Some(folder)) = event else {
-                    return;
-                };
-                match folder.parse() {
-                    Ok(folder) => this.file_chosen(FolderId(folder), cx),
-                    Err(_) => this.add_folder(true, window, cx),
-                }
-                select.update(cx, |select, cx| select.set_selected_index(None, window, cx));
-            }),
-            cx.subscribe_in(&folder_input, window, |this, input, event, window, cx| {
-                let (InputEvent::PressEnter { .. }, Some(id)) = (event, this.selected) else {
-                    return;
-                };
-                let name = input.read(cx).value();
-                this.edit(Edit::Folder, cx, move |library| {
-                    if let Some(folder) = library.create_folder(None, &name)? {
-                        library.put_in_folder(id, folder)?;
-                    }
-                    Ok(())
-                });
-                input.update(cx, |input, cx| input.set_value("", window, cx));
-            }),
-        ];
-        for (field, select) in &selects {
-            let field = *field;
-            subscriptions.push(cx.subscribe_in(
-                select,
-                window,
-                move |this, _, event: &SelectEvent<Vec<Choice>>, _, cx| {
-                    let SelectEvent::Confirm(value) = event;
-                    this.set_filter(field, value.clone());
-                    this.refresh(cx);
-                },
-            ));
-        }
-        let saved: ViewPrefs = prefs::get(VIEW_PREFS, cx).unwrap_or_default();
-        let open_dirs: Vec<(i64, String)> = prefs::get(DIR_PREFS, cx).unwrap_or_default();
-        let mut view = Self {
-            store,
-            filter: Filter::default(),
-            sort: saved.sort,
-            reversed: saved.reversed,
-            list_view: saved.list_view,
-            widths: saved.widths,
-            resize_origin: None,
-            nav_open: true,
-            more_filters: false,
-            rows: Vec::new(),
-            parts: Vec::new(),
-            open_hits: HashSet::new(),
-            selected: None,
-            part: None,
-            looking_for_parts: false,
-            chosen: BTreeSet::new(),
-            draft: None,
-            editing_conditions: false,
-            saving_condition: false,
-            condition_name,
-            condition_words,
-            batch_input,
-            batch_folder,
-            grid_width: px(0.),
-            visible: 0..0,
-            grid_scroll: VirtualListScrollHandle::new(),
-            listed: None,
-            search,
-            tag_input,
-            folder_input,
-            booth_input,
-            booth_status: None,
-            note_input,
-            unsaved_notes: HashMap::new(),
-            note_edits: 0,
-            closing: false,
-            note_pause: None,
-            all_tags: false,
-            tag_manager: None,
-            viewer: None,
-            viewer_focus: cx.focus_handle(),
-            focus: cx.focus_handle(),
-            adding_attribute: false,
-            attribute_key,
-            attribute_value,
-            tag_find,
-            tag_rename,
-            folder_rename,
-            renaming_folder: None,
-            selects,
-            pending_imports: 0,
-            last_failures: 0,
-            outside: 0,
-            notice: None,
-            open_nodes: HashSet::new(),
-            importing: None,
-            page: None,
-            open_dirs: open_dirs.into_iter().map(|(root, path)| (snowcase_core::RootId(root), path)).collect(),
-            listings: HashMap::new(),
-            loading_dirs: HashSet::new(),
-            disk: None,
-            disk_scroll: VirtualListScrollHandle::new(),
-            disk_marks: Vec::new(),
-            disk_selected: None,
-            license_open: false,
-            license_choice: 0,
-            license_filter_open: false,
-            license_item,
-            _subscriptions: subscriptions,
-        };
-        view.apply_locale(window, cx);
-        view.refresh_choices(window, cx);
-        view.refresh(cx);
-        view.scan(None, cx);
-        cx.bind_keys([KeyBinding::new(if cfg!(target_os = "macos") { "cmd-z" } else { "ctrl-z" }, UndoEdit, Some("Library"))]);
-        view.focus.focus(window, cx);
-        let weak = cx.weak_entity();
-        window.on_window_should_close(cx, move |window, cx| {
-            weak.update(cx, |this, cx| this.may_close(window, cx)).unwrap_or(true)
-        });
-        view
+        ]
     }
 
     pub(crate) fn apply_locale(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for (input, key) in [
-            (&self.search, "search.placeholder"),
-            (&self.tag_input, "tag.placeholder"),
-            (&self.folder_input, "folder.placeholder"),
-            (&self.booth_input, "booth.placeholder"),
-            (&self.batch_input, "batch.tags"),
-            (&self.tag_find, "tags.find"),
-            (&self.attribute_value, "attribute.value"),
-            (&self.condition_name, "condition.name"),
-            (&self.condition_words, "condition.words"),
-        ] {
-            let placeholder = tr!(cx, key);
-            input.update(cx, |input, cx| input.set_placeholder(placeholder, window, cx));
-        }
-        let placeholder = tr!(cx, "note.placeholder");
-        self.note_input.update(cx, |input, cx| input.set_placeholder(placeholder, window, cx));
-    }
-
-    pub(crate) fn save_view(&self, cx: &mut App) {
-        let saved = ViewPrefs { list_view: self.list_view, sort: self.sort, reversed: self.reversed, widths: self.widths };
-        prefs::set(VIEW_PREFS, &saved, cx);
+        self.top_bar.localize(window, cx);
+        self.conditions.localize(window, cx);
+        self.organize.localize(window, cx);
+        self.detail.localize(window, cx);
+        self.note.localize(window, cx);
+        self.tags.localize(window, cx);
     }
 
     pub(crate) fn set_filter(&mut self, field: FilterField, value: Option<String>) {
@@ -463,19 +233,14 @@ impl LibraryView {
                 let tag = value.and_then(|value| value.parse().ok()).map(TagId);
                 if self.filter.tag != tag {
                     self.filter.tag = tag;
-                    self.open_hits.clear();
+                    self.grid.fold_hits();
                 }
             }
         }
     }
 
     pub(crate) fn pick_filter(&mut self, field: FilterField, value: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, select)) = self.selects.iter().find(|(candidate, _)| *candidate == field) {
-            select.update(cx, |select, cx| match &value {
-                Some(value) => select.set_selected_value(value, window, cx),
-                None => select.set_selected_index(None, window, cx),
-            });
-        }
+        self.top_bar.pick(field, value.as_ref(), window, cx);
         self.set_filter(field, value);
         self.refresh(cx);
     }
@@ -525,23 +290,9 @@ impl LibraryView {
             .map(|row| Choice { value: row.folder.id.0.to_string(), title: row.folder.name.clone().into() })
             .chain([Choice { value: "new".to_owned(), title: tr!(cx, "folder.new") }])
             .collect();
-        self.batch_folder.update(cx, |select, cx| select.set_items(folders, window, cx));
-        let items = Self::attribute_choices(cx);
-        self.attribute_key.update(cx, |select, cx| select.set_items(items, window, cx));
-        let items = license_filter::license_item_choices(cx);
-        self.license_item.update(cx, |select, cx| select.set_items(items, window, cx));
-        for (field, items) in choices {
-            let Some((_, select)) = self.selects.iter().find(|(candidate, _)| *candidate == field) else {
-                continue;
-            };
-            let kept = select.update(cx, |select, cx| {
-                select.set_items(items, window, cx);
-                if let (FilterField::Tag, Some(tag)) = (field, &tag) {
-                    select.set_selected_value(tag, window, cx);
-                    return Some(tag.clone());
-                }
-                select.selected_value().cloned()
-            });
+        self.organize.set_folders(folders, window, cx);
+        self.detail.refresh_attributes(window, cx);
+        for (field, kept) in self.top_bar.set_choices(choices, tag, window, cx) {
             self.set_filter(field, kept);
         }
     }
@@ -573,7 +324,7 @@ impl LibraryView {
         cx.spawn(async move |this, cx| {
             let undone = undone.await;
             this.update(cx, |this, cx| {
-                this.notice = (undone == Some(false)).then_some("undo.failed");
+                this.status.show((undone == Some(false)).then_some("undo.failed"));
                 cx.notify();
             })
             .ok();
@@ -591,38 +342,14 @@ impl LibraryView {
             self.filter.scope = Scope::All;
         }
         self.filter.project = self.filter.project.filter(|project| library.project(*project).is_some());
-        self.rows = library
-            .query(&self.filter, self.sort)
-            .into_iter()
-            .map(|item| item.id)
-            .collect();
-        if self.reversed {
-            self.rows.reverse();
-        }
-        self.editing_conditions &= !library.conditions().is_empty();
-        self.looking_for_parts = library.looks_for_parts(&self.filter);
-        self.parts = if self.looking_for_parts {
-            self.rows.iter().map(|id| library.parts(*id, &self.filter)).collect()
-        } else {
-            Vec::new()
-        };
-        if self.looking_for_parts && !self.filter.search.trim().is_empty() {
-            let mut found: Vec<_> = std::mem::take(&mut self.rows).into_iter().zip(std::mem::take(&mut self.parts)).collect();
-            found.sort_by_cached_key(|(id, parts)| library.relevance(*id, &self.filter.search, parts));
-            (self.rows, self.parts) = found.into_iter().unzip();
-        }
+        self.conditions.refresh(library);
+        self.grid.list(library, &self.filter);
         self.selected = self.selected.filter(|id| library.item(*id).is_some());
         self.part = self.part.take().filter(|part| library.has_node(&part.node));
         self.chosen.retain(|node| library.has_node(node));
-        self.outside = self.outside.min(library.loose_files().len());
-        self.viewer = self.viewer.take().filter(|viewer| library.item(viewer.item).is_some());
-        self.visible = 0..0;
-        let listed = Some((self.filter.clone(), self.sort, self.reversed));
-        if self.listed != listed {
-            self.listed = listed;
-            self.grid_scroll.scroll_to_item(0, ScrollStrategy::Top);
-        }
-        let order = self.rows.clone();
+        self.status.refresh(library);
+        self.viewer.refresh(library);
+        let order = self.grid.rows.clone();
         self.store.update(cx, |store, _| store.set_lookup_order(order));
         cx.notify();
     }
@@ -630,53 +357,31 @@ impl LibraryView {
     pub(crate) fn scan(&mut self, new_root: Option<PathBuf>, cx: &mut Context<Self>) {
         self.store.update(cx, |store, cx| store.scan(new_root, cx));
         self.reload_disk(cx);
-        for (root, dir) in self.open_dirs.clone() {
+        for (root, dir) in self.nav.open_dirs.clone() {
             self.load_dir(root, dir, cx);
         }
     }
 
     pub(crate) fn add_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        let roots: Vec<String> = self
-            .store
-            .read(cx)
-            .snapshot()
-            .map(|library| library.roots().into_iter().map(|(root, _)| comparable(&root.path)).collect())
-            .unwrap_or_default();
-        let (inside, paths): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| {
-            let path = comparable(&path.to_string_lossy());
-            roots.iter().any(|root| path == *root || below(&path, root).is_some())
-        });
-        self.outside = 0;
-        self.last_failures = 0;
-        self.notice = None;
-        if !inside.is_empty() {
+        let plan = self.store.read(cx).plan_import(paths);
+        self.status.clear();
+        if plan.needs_scan() {
             self.scan(None, cx);
         }
-        if paths.is_empty() {
+        if !plan.has_files() {
             return;
         }
-        self.pending_imports += 1;
+        self.status.start_import();
         cx.notify();
-        let inspected = cx.background_spawn(async move {
-            let (inside, outside): (Vec<_>, Vec<_>) = collect_files(&paths)
-                .into_iter()
-                .partition(|path| roots.iter().any(|root| below(&comparable(&path.to_string_lossy()), root).is_some()));
-            (outside.iter().map(|path| inspect_file(path)).collect::<Vec<_>>(), !inside.is_empty())
-        });
+        let read = cx.background_spawn(async move { plan.read() });
         cx.spawn(async move |this, cx| {
-            let (results, scan) = inspected.await;
+            let read = read.await;
             this.update(cx, |this, cx| {
-                if scan {
+                this.status.finish_import(read.failures, read.files.len());
+                if read.in_roots {
                     this.scan(None, cx);
                 }
-                let (files, failures): (Vec<_>, Vec<_>) =
-                    results.into_iter().partition(Result::is_ok);
-                this.last_failures = failures.len();
-                this.pending_imports -= 1;
-                let files: Vec<_> = files.into_iter().flatten().collect();
-                this.outside = files.len();
-                this.change(cx, move |library| library.import(files));
-                this.store.update(cx, |store, cx| store.start_background(cx));
+                this.store.update(cx, |store, cx| store.import(read.files, cx));
             })
             .ok();
         })
@@ -695,50 +400,48 @@ impl LibraryView {
     pub fn show_item(&mut self, id: ItemId, window: &mut Window, cx: &mut Context<Self>) {
         self.reset(window, cx);
         self.select(Some(id), window, cx);
-        if let Some(ix) = self.rows.iter().position(|row| *row == id) {
+        if let Some(ix) = self.grid.rows.iter().position(|row| *row == id) {
             self.scroll_to_row(ix);
         }
     }
 
+    pub(crate) fn show_library(&mut self) {
+        self.disk.close();
+        self.tags.close();
+    }
+
     pub(crate) fn show_tag(&mut self, tag: TagId, window: &mut Window, cx: &mut Context<Self>) {
-        let again = self.disk.is_none() && self.tag_manager.is_none() && self.filter.tag == Some(tag);
-        self.disk = None;
-        self.tag_manager = None;
+        let again = self.is_browsing() && self.filter.tag == Some(tag);
+        self.show_library();
         self.filter.scope = Scope::All;
         self.pick_filter(FilterField::Tag, (!again).then(|| tag.0.to_string()), window, cx);
     }
 
     pub(crate) fn set_scope(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
-        if let (Some(_), Scope::Root(root)) = (&self.disk, &scope) {
+        if let (Some(_), Scope::Root(root)) = (&self.disk.open, &scope) {
             self.open_disk(*root, String::new(), cx);
             return;
         }
-        self.disk = None;
-        self.tag_manager = None;
+        self.show_library();
         self.filter.scope = scope;
         self.pick_filter(FilterField::Tag, None, window, cx);
     }
 
     pub fn forget_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.unsaved_notes.clear();
+        self.note.drop_unsaved();
         self.reset(window, cx);
-        self.unsaved_notes.clear();
+        self.note.drop_unsaved();
     }
 
     pub fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.select(None, window, cx);
         self.filter = Filter::default();
-        self.search.update(cx, |input, cx| input.set_value("", window, cx));
-        for (_, select) in &self.selects {
-            select.update(cx, |select, cx| select.set_selected_index(None, window, cx));
-        }
+        self.top_bar.clear(window, cx);
         self.chosen.clear();
-        self.open_hits.clear();
-        self.draft = None;
-        self.editing_conditions = false;
-        self.disk = None;
-        self.tag_manager = None;
-        self.viewer = None;
+        self.grid.fold_hits();
+        self.conditions.close();
+        self.show_library();
+        self.viewer.close();
         self.refresh(cx);
     }
 
@@ -747,14 +450,7 @@ impl LibraryView {
             if let Some(shown) = self.selected {
                 self.save_note(shown, cx);
             }
-            self.tag_input.update(cx, |input, cx| input.set_value("", window, cx));
-            self.open_nodes.clear();
-            self.importing = None;
-            self.page = None;
-            self.license_choice = 0;
-            self.booth_status = None;
-            self.adding_attribute = false;
-            self.booth_input.update(cx, |input, cx| input.set_value("", window, cx));
+            self.detail.forget_item(window, cx);
         }
         self.selected = id;
         self.part = None;

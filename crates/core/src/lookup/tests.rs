@@ -40,7 +40,7 @@ fn successes_speed_up_to_the_floor_and_busy_replies_back_off_then_stop() {
         throttle.record(Err(&FetchError::Status { code: 429, retry_after: Some(90) })),
         Next::Retry(Duration::from_secs(90))
     );
-    assert_eq!(throttle.record(Err(&busy)), Next::Busy(DAY));
+    assert_eq!(throttle.record(Err(&busy)), Next::Halt(Halt::Busy, DAY));
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn one_forbidden_item_is_skipped_but_two_in_a_row_stop_for_a_day() {
     assert_eq!(throttle.record(Err(&forbidden)), Next::Skip(Status::NeedsLogin));
     assert_eq!(throttle.record(Ok(())), Next::Continue);
     assert_eq!(throttle.record(Err(&forbidden)), Next::Skip(Status::NeedsLogin));
-    assert_eq!(throttle.record(Err(&forbidden)), Next::Refused(DAY));
+    assert_eq!(throttle.record(Err(&forbidden)), Next::Halt(Halt::Refused, DAY));
     assert_eq!(throttle.record(Err(&FetchError::Status { code: 404, retry_after: None })), Next::Skip(Status::Gone));
 }
 
@@ -69,7 +69,7 @@ fn one_unreachable_item_is_skipped_but_the_next_one_in_a_row_stops_the_lookup() 
     for reply in [&down, &unreachable, &down] {
         throttle.record(Err(reply));
     }
-    assert_eq!(throttle.record(Err(&unreachable)), Next::Offline(Duration::from_secs(60)));
+    assert_eq!(throttle.record(Err(&unreachable)), Next::Halt(Halt::Offline, Duration::from_secs(60)));
 }
 
 #[test]
@@ -78,4 +78,28 @@ fn waits_jitter_around_the_interval() {
     let waits: Vec<Duration> = (0..10).map(|_| throttle.wait()).collect();
     assert!(waits.iter().all(|wait| (Duration::from_millis(1500)..=Duration::from_millis(2500)).contains(wait)));
     assert!(waits.iter().any(|wait| *wait != waits[0]));
+}
+
+#[test]
+fn purchases_go_first_then_what_was_asked_for_and_second_rounds_wait_unless_asked_for() {
+    let lookup = |id: i64, purchased: bool, others: &[u64]| Lookup {
+        item_id: ItemId(id),
+        title: String::new(),
+        queries: Vec::new(),
+        shop: None,
+        hint: None,
+        purchased,
+        files: Vec::new(),
+        others: others.iter().map(|id| Card { id: *id, name: String::new(), shop: String::new() }).collect(),
+    };
+    let order = |asked: &[i64], shown: &[i64]| {
+        let ids = |ids: &[i64]| ids.iter().copied().map(ItemId).collect::<Vec<_>>();
+        let mut pending =
+            vec![lookup(1, false, &[7, 8]), lookup(2, false, &[]), lookup(3, false, &[]), lookup(4, true, &[7, 8]), lookup(5, true, &[])];
+        std::iter::from_fn(|| take_next(&mut pending, &ids(asked), &ids(shown))).map(|lookup| lookup.item_id.0).collect::<Vec<_>>()
+    };
+    assert_eq!(order(&[], &[]), [5, 2, 3, 4, 1], "second rounds come last, each round starts with purchases");
+    assert_eq!(order(&[], &[1, 3]), [5, 3, 2, 4, 1], "what is on screen goes before the rest of its round");
+    assert_eq!(order(&[1], &[3]), [5, 1, 3, 2, 4], "an item asked for does not wait for the second round");
+    assert_eq!(order(&[2, 4], &[4, 3]), [4, 5, 2, 3, 1], "asked for goes before shown");
 }

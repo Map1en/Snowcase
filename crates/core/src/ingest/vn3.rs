@@ -86,7 +86,7 @@ pub enum Vn3Answer {
     Unknown,
 }
 
-pub const PARSER_VERSION: i32 = 1;
+pub(crate) const PARSER_VERSION: i32 = 1;
 
 type Options = &'static [(&'static str, Vn3Answer)];
 

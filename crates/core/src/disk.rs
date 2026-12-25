@@ -2,6 +2,8 @@ use std::cmp::Ordering;
 use std::io;
 use std::path::Path;
 
+pub use crate::ingest::scan::join;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiskEntry {
     pub name: String,
@@ -47,7 +49,7 @@ fn hidden(_: &std::fs::Metadata) -> bool {
     false
 }
 
-pub fn natural_cmp(a: &str, b: &str) -> Ordering {
+pub(crate) fn natural_cmp(a: &str, b: &str) -> Ordering {
     let (mut left, mut right) = (a.chars().peekable(), b.chars().peekable());
     loop {
         match (left.peek().copied(), right.peek().copied()) {

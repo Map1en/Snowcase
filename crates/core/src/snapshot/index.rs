@@ -31,7 +31,7 @@ fn find<'a, T, K: Ord>(rows: &'a [T], key: &K, of: impl Fn(&T) -> K) -> Option<&
 }
 
 impl Snapshot {
-    pub(crate) fn reindex(&mut self) {
+    pub(super) fn reindex(&mut self) {
         let catalog = &self.catalog;
         let newest = catalog.items.iter().map(|item| item.created_at).max().unwrap_or_default();
         let mut index = Index { recent_since: newest - RECENT_MS, ..Index::default() };

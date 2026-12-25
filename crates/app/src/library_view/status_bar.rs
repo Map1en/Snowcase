@@ -4,13 +4,47 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::library::Edit;
+use snowcase_core::lookup::Halt;
+use snowcase_core::snapshot::Snapshot;
 
 use crate::i18n::{self, tr};
-use crate::library_store::{Halt, LibraryStore, Stage};
+use crate::library_store::{LibraryStore, Stage};
 use crate::library_view::*;
 use crate::library_view::widgets::format_size;
 
 pub(crate) const UNSUPPORTED_LISTED: usize = 20;
+
+#[derive(Default)]
+pub(crate) struct StatusState {
+    pending_imports: usize,
+    pub(super) last_failures: usize,
+    pub(super) outside: usize,
+    pub(super) notice: Option<&'static str>,
+}
+
+impl StatusState {
+    pub(super) fn show(&mut self, notice: Option<&'static str>) {
+        self.notice = notice;
+    }
+
+    pub(super) fn clear(&mut self) {
+        *self = Self { pending_imports: self.pending_imports, ..Self::default() };
+    }
+
+    pub(super) fn start_import(&mut self) {
+        self.pending_imports += 1;
+    }
+
+    pub(super) fn finish_import(&mut self, failures: usize, outside: usize) {
+        self.pending_imports -= 1;
+        self.last_failures = failures;
+        self.outside = outside;
+    }
+
+    pub(super) fn refresh(&mut self, library: &Snapshot) {
+        self.outside = self.outside.min(library.loose_files().len());
+    }
+}
 
 impl LibraryView {
     pub(crate) fn render_status(&self, store: &LibraryStore, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -19,14 +53,14 @@ impl LibraryView {
         let mut notes: Vec<SharedString> = Vec::new();
         if store.is_scanning() {
             notes.push(tr!(cx, "status.scanning"));
-        } else if self.pending_imports > 0 || store.is_busy() {
+        } else if self.status.pending_imports > 0 || store.is_busy() {
             notes.push(tr!(cx, "status.adding"));
-        } else if self.last_failures > 0 {
-            notes.push(tr!(cx, "status.failures", count = self.last_failures));
-        } else if self.outside > 0 {
-            notes.push(tr!(cx, "status.outside", count = self.outside));
+        } else if self.status.last_failures > 0 {
+            notes.push(tr!(cx, "status.failures", count = self.status.last_failures));
+        } else if self.status.outside > 0 {
+            notes.push(tr!(cx, "status.outside", count = self.status.outside));
         }
-        if let Some(notice) = self.notice {
+        if let Some(notice) = self.status.notice {
             notes.push(tr!(cx, notice));
         }
         let unread = (!progress.failures.is_empty()).then(|| {

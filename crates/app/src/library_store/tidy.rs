@@ -43,22 +43,6 @@ impl LibraryStore {
         self.tidying.failed.push(error.unwrap_or_else(|| "the library could not be written".to_owned()));
     }
 
-    pub(super) fn hold_scans(&mut self, cx: &mut Context<Self>) {
-        self.scanning.running = true;
-        self.scanning.everything = true;
-        if self.background.progress.running {
-            self.cancel_background(cx);
-        }
-        cx.notify();
-    }
-
-    pub(super) fn release_scans(&mut self, cx: &mut Context<Self>) {
-        self.scanning.running = false;
-        let next = (!self.scanning.waiting.is_empty()).then(|| self.scanning.waiting.remove(0));
-        self.scan(next, cx);
-        self.scanning.again = !self.scanning.waiting.is_empty();
-    }
-
     fn finish_tidying(&mut self, cx: &mut Context<Self>) {
         self.tidying.running = false;
         self.tidying.finished = true;

@@ -1,13 +1,13 @@
 use std::path::PathBuf;
 
 use gpui_kit::*;
-use snowcase_core::ingest::project::{NotImported, unpack_package};
+use snowcase_core::unity::{NotImported, unpack_package};
 
 use super::LibraryStore;
 
 impl LibraryStore {
     #[cfg(test)]
-    pub fn set_unity(&mut self, unity: Option<crate::utils::unity::Import>) {
+    pub fn set_unity(&mut self, unity: Option<crate::platform::unity::Import>) {
         self.unity = unity;
     }
 

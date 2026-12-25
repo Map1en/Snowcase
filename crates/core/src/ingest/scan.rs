@@ -10,7 +10,7 @@ use super::group::{self, Plan};
 use super::names::CodePage;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FoundFile {
+pub(crate) struct FoundFile {
     pub rel_path: String,
     pub size: u64,
     pub modified_ms: i64,
@@ -24,14 +24,14 @@ pub struct WalkError {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Walk {
+pub(crate) struct Walk {
     pub files: Vec<FoundFile>,
     pub unity_projects: Vec<String>,
     pub errors: Vec<WalkError>,
 }
 
 impl Walk {
-    pub fn unread(&self, path: &str) -> bool {
+    pub(crate) fn unread(&self, path: &str) -> bool {
         self.errors.iter().any(|error| {
             let rest = path.strip_prefix(error.rel_path.as_str());
             error.rel_path.is_empty() || rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
@@ -39,11 +39,11 @@ impl Walk {
     }
 }
 
-pub fn readable(root: &Path) -> bool {
+pub(crate) fn readable(root: &Path) -> bool {
     fs::read_dir(root).is_ok()
 }
 
-pub fn walk(root: &Path) -> Walk {
+pub(crate) fn walk(root: &Path) -> Walk {
     let mut walk = Walk::default();
     if is_unity_project(root) {
         walk.unity_projects.push(String::new());
@@ -133,11 +133,11 @@ pub fn walk(root: &Path) -> Walk {
     walk
 }
 
-pub fn is_system_folder(name: &str) -> bool {
+pub(crate) fn is_system_folder(name: &str) -> bool {
     ["$recycle.bin", "system volume information"].contains(&name.to_lowercase().as_str())
 }
 
-pub fn is_unity_project(dir: &Path) -> bool {
+pub(crate) fn is_unity_project(dir: &Path) -> bool {
     dir.join("Assets").is_dir() && dir.join("ProjectSettings").join("ProjectVersion.txt").is_file()
 }
 
@@ -150,26 +150,26 @@ pub fn join(dir: &str, name: &str) -> String {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct ArchiveCache(HashMap<String, (u64, i64, Option<Vec<ArchiveEntry>>)>);
+pub(crate) struct ArchiveCache(HashMap<String, (u64, i64, Option<Vec<ArchiveEntry>>)>);
 
 impl ArchiveCache {
-    pub fn get(&self, path: &str) -> Option<&[ArchiveEntry]> {
+    pub(crate) fn get(&self, path: &str) -> Option<&[ArchiveEntry]> {
         self.0.get(path).and_then(|(_, _, entries)| entries.as_deref())
     }
 
-    pub fn absorb(&mut self, fresh: ArchiveCache) {
+    pub(crate) fn absorb(&mut self, fresh: ArchiveCache) {
         self.0.extend(fresh.0);
     }
 }
 
-pub struct RootScan {
+pub(crate) struct RootScan {
     pub root: PathBuf,
     pub walk: Walk,
     pub plan: Plan,
     pub fresh: ArchiveCache,
 }
 
-pub fn read_root(root: &Path, code_page: CodePage, cache: &ArchiveCache, shops: &HashSet<String>) -> RootScan {
+pub(crate) fn read_root(root: &Path, code_page: CodePage, cache: &ArchiveCache, shops: &HashSet<String>) -> RootScan {
     let walk = walk(root);
     let (listings, fresh) = probe(root, &walk.files, cache);
     let plan = group::plan(&walk.files, &listings, shops, code_page);
@@ -224,21 +224,21 @@ fn probe(root: &Path, files: &[FoundFile], cache: &ArchiveCache) -> (HashMap<Str
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KnownFile {
+pub(crate) struct KnownFile {
     pub rel_path: String,
     pub size: u64,
     pub modified_ms: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Changes {
+pub(crate) struct Changes {
     pub new: Vec<FoundFile>,
     pub changed: Vec<FoundFile>,
     pub unchanged: usize,
     pub missing: Vec<String>,
 }
 
-pub fn diff(known: &[KnownFile], found: &[FoundFile]) -> Changes {
+pub(crate) fn diff(known: &[KnownFile], found: &[FoundFile]) -> Changes {
     let mut by_path: HashMap<&str, &KnownFile> =
         known.iter().map(|file| (file.rel_path.as_str(), file)).collect();
     let mut changes = Changes::default();

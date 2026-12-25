@@ -1,7 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use snowcase_formats::quick_fingerprint;
@@ -34,8 +33,12 @@ pub fn comparable(path: &str) -> String {
     path.replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
 
-pub fn below<'a>(path: &'a str, dir: &str) -> Option<&'a str> {
+pub(crate) fn below<'a>(path: &'a str, dir: &str) -> Option<&'a str> {
     path.strip_prefix(dir)?.strip_prefix('/')
+}
+
+pub(crate) fn within(path: &str, dir: &str) -> bool {
+    path == dir || below(path, dir).is_some()
 }
 
 impl Snapshot {
@@ -43,12 +46,17 @@ impl Snapshot {
         self.catalog.roots.iter().map(|root| (root.id, PathBuf::from(&root.path))).collect()
     }
 
-    pub fn overlaps_root(&self, dir: &Path, except: Option<RootId>) -> bool {
+    pub(crate) fn overlaps_root(&self, dir: &Path, except: Option<RootId>) -> bool {
         let dir = comparable(&dir.to_string_lossy());
         self.catalog.roots.iter().filter(|root| Some(root.id) != except).any(|root| {
             let root = comparable(&root.path);
-            root == dir || below(&root, &dir).is_some() || below(&dir, &root).is_some()
+            within(&root, &dir) || within(&dir, &root)
         })
+    }
+
+    pub fn can_add_root(&self, dir: &Path) -> bool {
+        let known = comparable(&dir.to_string_lossy());
+        self.catalog.roots.iter().any(|root| comparable(&root.path) == known) || !self.overlaps_root(dir, None)
     }
 
     pub fn loose_files(&self) -> Vec<LooseFile> {
@@ -149,7 +157,7 @@ impl Library {
         }
         self.moved_roots.insert(root);
         let roots = self.store.load_roots()?;
-        Arc::make_mut(&mut self.snapshot).catalog.roots = roots;
+        self.shown().set_roots(roots);
         if let Some(old) = old {
             self.follow_root(&old, path)?;
         }

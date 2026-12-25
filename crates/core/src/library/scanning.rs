@@ -1,14 +1,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 
 use snowcase_store::{
     BlobId, BlobKind, FacetKey, FacetNode, FacetOrigin, FacetValue, FileImport, ItemId, LocationId,
-    LocationState, StoreError,
+    LocationState, RootId, StoreError,
 };
 
 use super::Library;
-use super::places::{below, comparable};
+use super::places::{comparable, within};
 use crate::ingest::group::PlannedFile;
 use crate::ingest::names::{CodePage, version_of};
 use crate::ingest::scan::{self, ArchiveCache, FoundFile, KnownFile, RootScan, WalkError};
@@ -35,7 +34,7 @@ struct Known {
 }
 
 impl ScanReport {
-    pub fn absorb(&mut self, root: &Path, other: ScanReport) {
+    pub(crate) fn absorb(&mut self, root: &Path, other: ScanReport) {
         let full = |rel: String| root.join(rel).to_string_lossy().into_owned();
         self.new_items += other.new_items;
         self.new_files += other.new_files;
@@ -48,16 +47,65 @@ impl ScanReport {
     }
 }
 
+const UNFINISHED: [&str; 5] = [".crdownload", ".part", ".tmp", ".partial", ".download"];
+
+pub fn changed_root(path: &Path, roots: &[(RootId, String)], projects: &[String]) -> Option<RootId> {
+    let path = comparable(&path.to_string_lossy());
+    let (root, _) = roots.iter().find(|(_, root)| within(&path, root))?;
+    let unfinished = UNFINISHED.iter().any(|ending| path.ends_with(ending));
+    (!unfinished && !projects.iter().any(|project| within(&path, project))).then_some(*root)
+}
+
+pub struct ScanPlan {
+    listed: Vec<(RootId, PathBuf)>,
+    roots: Vec<(PathBuf, HashSet<String>)>,
+    archives: ArchiveCache,
+}
+
+pub struct ReadRoots {
+    listed: Vec<PathBuf>,
+    scans: Vec<RootScan>,
+}
+
+impl ScanPlan {
+    pub fn asked(&self) -> HashSet<RootId> {
+        self.listed.iter().map(|(root, _)| *root).collect()
+    }
+
+    pub fn roots(&self) -> Vec<PathBuf> {
+        self.roots.iter().map(|(root, _)| root.clone()).collect()
+    }
+
+    pub fn leave_offline(&mut self) -> Vec<(RootId, PathBuf)> {
+        self.roots.retain(|(root, _)| scan::readable(root));
+        self.listed.iter().filter(|(_, listed)| !self.roots.iter().any(|(root, _)| root == listed)).cloned().collect()
+    }
+
+    pub fn read(self, code_page: CodePage) -> ReadRoots {
+        let scans = self.roots.iter().map(|(root, shops)| scan::read_root(root, code_page, &self.archives, shops));
+        ReadRoots { scans: scans.collect(), listed: self.listed.into_iter().map(|(_, root)| root).collect() }
+    }
+}
+
 impl Library {
-    pub fn scan_roots(&mut self, code_page: CodePage) -> Result<ScanReport, StoreError> {
-        let roots: Vec<String> = self.snapshot.catalog.roots.iter().map(|root| root.path.clone()).collect();
+    pub fn plan_scan(&self, only: Option<&HashSet<RootId>>, added: Option<PathBuf>) -> ScanPlan {
+        let mut listed = self.root_paths();
+        listed.retain(|(root, _)| only.is_none_or(|only| only.contains(root)));
+        let mut roots: Vec<_> = listed.iter().map(|(_, root)| (root.clone(), self.shop_folders(root))).collect();
+        roots.extend(added.filter(|added| !roots.iter().any(|(root, _)| root == added)).map(|added| (added, HashSet::new())));
+        ScanPlan { listed, roots, archives: self.archives.clone() }
+    }
+
+    pub fn apply_scans(&mut self, read: ReadRoots) -> Result<ScanReport, StoreError> {
         let mut report = ScanReport::default();
-        for root in roots {
-            let root = Path::new(&root);
-            if scan::readable(root) {
-                let scanned = self.scan_root(root, code_page)?;
-                report.absorb(root, scanned);
+        for scan in read.scans {
+            let root = scan.root.clone();
+            let was_listed = read.listed.contains(&root);
+            let is_listed = self.root_paths().iter().any(|(_, kept)| *kept == root);
+            if was_listed && !is_listed || !was_listed && self.overlaps_root(&root, None) {
+                continue;
             }
+            report.absorb(&root, self.apply_scan(scan)?);
         }
         Ok(report)
     }
@@ -68,11 +116,7 @@ impl Library {
         self.apply_scan(scan)
     }
 
-    pub fn archive_cache(&self) -> ArchiveCache {
-        self.archives.clone()
-    }
-
-    pub fn apply_scan(&mut self, scan: RootScan) -> Result<ScanReport, StoreError> {
+    pub(crate) fn apply_scan(&mut self, scan: RootScan) -> Result<ScanReport, StoreError> {
         let RootScan { root, walk, plan, fresh } = scan;
         self.archives.absorb(fresh);
         let root_text = root
@@ -348,20 +392,24 @@ impl Library {
             Ok(report)
         })?;
 
-        for (copy, archive, member) in kept_contents {
-            if let (Some(from), Some(to)) = (self.package_key(copy, ""), self.package_key(archive, &member)) {
-                self.cache.copy_contents(&from, &to)?;
-                Arc::make_mut(&mut self.snapshot).copy_contents(&from, &to);
-            }
+        let copies: Vec<_> = kept_contents
+            .into_iter()
+            .filter_map(|(copy, archive, member)| self.package_key(copy, "").zip(self.package_key(archive, &member)))
+            .collect();
+        for (from, to) in &copies {
+            self.cache.copy_contents(from, to)?;
+        }
+        if !copies.is_empty() {
+            self.shown().copy_contents(&copies);
         }
         let roots = self.store.load_roots()?;
-        Arc::make_mut(&mut self.snapshot).catalog.roots = roots;
+        self.shown().set_roots(roots);
         let touched: Vec<ItemId> = touched.into_iter().collect();
         self.refresh_items(&touched)?;
         self.recognize(&touched)?;
         self.adopt_loose()?;
         self.note_projects(&root, &report.unity_projects, |path| {
-            walk.errors.iter().map(|error| comparable(&error.rel_path)).any(|dir| dir.is_empty() || path == dir || below(path, &dir).is_some())
+            walk.errors.iter().map(|error| comparable(&error.rel_path)).any(|dir| dir.is_empty() || within(path, &dir))
         })?;
         Ok(report)
     }

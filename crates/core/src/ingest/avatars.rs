@@ -39,10 +39,10 @@ const POPULAR: &[(&str, &[&str])] = &[
     ("Shinra", &["森羅"]),
     ("Wolferia", &["ウルフェリア"]),
 ];
-pub const AVATAR_RULES: i32 = 1;
+pub(crate) const AVATAR_RULES: i32 = 1;
 const ALSO_COMMON_WORDS: &[&str] = &["Lime", "Maya"];
 
-pub fn spellings(name: &str) -> &'static [&'static str] {
+pub(crate) fn spellings(name: &str) -> &'static [&'static str] {
     POPULAR.iter().find(|(known, _)| *known == name).map_or(&[], |(_, others)| others)
 }
 
@@ -62,7 +62,7 @@ fn stands_alone(text: &str, word: &str) -> bool {
     })
 }
 
-pub fn avatars_in(text: &str, found: &mut BTreeSet<&'static str>) {
+pub(crate) fn avatars_in(text: &str, found: &mut BTreeSet<&'static str>) {
     let text: String = text.nfkc().collect();
     if !text.is_ascii() {
         let written = |others: &[&str]| others.iter().any(|word| !word.is_ascii() && stands_alone(&text, word));
@@ -85,7 +85,7 @@ pub fn avatars_in(text: &str, found: &mut BTreeSet<&'static str>) {
     }
 }
 
-pub fn only_certain(found: BTreeSet<&'static str>) -> BTreeSet<&'static str> {
+pub(crate) fn only_certain(found: BTreeSet<&'static str>) -> BTreeSet<&'static str> {
     if found.iter().all(|name| ALSO_COMMON_WORDS.contains(name)) { BTreeSet::new() } else { found }
 }
 

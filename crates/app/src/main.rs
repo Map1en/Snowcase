@@ -2,13 +2,10 @@
 
 rust_i18n::i18n!("locales", fallback = "en");
 
-#[cfg(windows)]
-mod booth_login;
-#[cfg(windows)]
-mod credentials;
 mod i18n;
 mod library_store;
 mod library_view;
+mod platform;
 mod shell;
 mod utils;
 
@@ -17,13 +14,15 @@ use gpui_kit::*;
 use snowcase_core::library::Library;
 
 use crate::library_store::BoothAccess;
+#[cfg(windows)]
+use crate::platform::booth_login;
+use crate::platform::paths;
 use crate::shell::Shell;
 
 fn main() {
     #[cfg(windows)]
     if std::env::args().nth(1).as_deref() == Some(booth_login::ARGUMENT) {
-        let data = std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from);
-        if let Err(error) = booth_login::show("Snowcase: BOOTH".into(), booth_login::HOME, &data.join("Snowcase").join("booth-login")) {
+        if let Err(error) = booth_login::show("Snowcase: BOOTH".into(), booth_login::HOME, &paths::local_dir().join("booth-login")) {
             eprintln!("{error}");
             std::process::exit(1);
         }
@@ -33,18 +32,9 @@ fn main() {
     let library_dir = if smoke {
         std::env::temp_dir().join("snowcase-smoke")
     } else {
-        std::env::var_os("APPDATA")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("Snowcase")
+        paths::library_dir()
     };
-    let prefs_path = (!smoke).then(|| {
-        std::env::var_os("LOCALAPPDATA")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("Snowcase")
-            .join("prefs.json")
-    });
+    let prefs_path = (!smoke).then(|| paths::local_dir().join("prefs.json"));
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {

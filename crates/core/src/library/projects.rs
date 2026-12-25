@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use snowcase_formats::{FileKind, guess_kind, is_junk};
 use snowcase_store::{Blob, BlobId, ProjectId, StoreError, StoredProject};
@@ -75,7 +74,7 @@ impl Library {
 
     pub(super) fn reload_projects(&mut self) -> Result<(), StoreError> {
         let projects = self.store.load_projects()?;
-        Arc::make_mut(&mut self.snapshot).projects = Arc::new(projects);
+        self.shown().set_projects(projects);
         self.refresh_uses();
         Ok(())
     }
@@ -101,7 +100,7 @@ impl Library {
         let uses = find_uses(&snapshot.packages, &shown, &snapshot.project_scans, &live);
         self.uses_basis = Some(basis);
         if *self.snapshot.uses != uses {
-            Arc::make_mut(&mut self.snapshot).uses = Arc::new(uses);
+            self.shown().set_uses(uses);
         }
     }
 
@@ -127,10 +126,7 @@ impl Library {
         for (id, from, to) in &moved {
             self.store.move_project(*id, to)?;
             self.cache.move_project(from, to)?;
-            let scans = Arc::make_mut(&mut Arc::make_mut(&mut self.snapshot).project_scans);
-            if let Some(scan) = scans.remove(from) {
-                scans.insert(to.clone(), Arc::new(ProjectScan { path: to.clone(), ..(*scan).clone() }));
-            }
+            self.shown().move_project_scan(from, to);
         }
         if moved.is_empty() { Ok(()) } else { self.reload_projects() }
     }
@@ -140,10 +136,10 @@ impl Library {
         let checks = ProjectChecks { outdated: names(&changes.changed), gone: names(&changes.gone), read: self.read_blobs() };
         for path in checks.gone.iter().filter(|path| self.snapshot.project_scans.contains_key(*path)).cloned().collect::<Vec<_>>() {
             self.cache.forget_project(&path)?;
-            Arc::make_mut(&mut Arc::make_mut(&mut self.snapshot).project_scans).remove(&path);
+            self.shown().forget_project_scan(&path);
         }
         if self.snapshot.project_checks.as_deref() != Some(&checks) {
-            Arc::make_mut(&mut self.snapshot).project_checks = Some(Arc::new(checks));
+            self.shown().set_project_checks(checks);
         }
         self.refresh_uses();
         Ok(())
@@ -195,10 +191,7 @@ impl Library {
             unity: scan.unity.clone(),
             guids: scan.guids.iter().flat_map(|guid| guid.to_be_bytes()).collect(),
         })?;
-        Arc::make_mut(&mut Arc::make_mut(&mut self.snapshot).project_scans).insert(scan.path.clone(), Arc::new(scan.clone()));
-        if let Some(checks) = &mut Arc::make_mut(&mut self.snapshot).project_checks {
-            Arc::make_mut(checks).outdated.remove(&scan.path);
-        }
+        self.shown().save_project_scan(scan);
         self.refresh_uses();
         Ok(())
     }

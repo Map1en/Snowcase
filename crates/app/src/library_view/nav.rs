@@ -1,22 +1,52 @@
 use std::path::Path;
 
 use gpui_kit::component::button::*;
-use gpui_kit::component::input::Input;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::snapshot::{Scope, Snapshot};
 use snowcase_core::RootId;
 use snowcase_core::library::{Edit, share_found};
-use snowcase_core::ingest::scan::join;
+use snowcase_core::disk::join;
 
 use crate::i18n::{self, tr};
+use crate::library_view::disk::DirKey;
 use crate::library_view::*;
 use crate::utils::prefs;
 
 pub(crate) const NAV_WIDTH: f32 = 220.;
 
 pub(crate) const TAGS_LISTED: usize = 12;
+
+pub(crate) const DIR_PREFS: &str = "library.open_dirs";
+
+pub(crate) struct NavState {
+    pub(super) name_input: Entity<InputState>,
+    pub(super) open_dirs: BTreeSet<DirKey>,
+    renaming: Option<FolderId>,
+    all_tags: bool,
+}
+
+impl NavState {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<LibraryView>) -> Self {
+        let open_dirs: Vec<(i64, String)> = prefs::get(DIR_PREFS, cx).unwrap_or_default();
+        Self {
+            name_input: cx.new(|cx| InputState::new(window, cx)),
+            open_dirs: open_dirs.into_iter().map(|(root, path)| (RootId(root), path)).collect(),
+            renaming: None,
+            all_tags: false,
+        }
+    }
+
+    pub(super) fn subscriptions(&self, window: &mut Window, cx: &mut Context<LibraryView>) -> Vec<Subscription> {
+        vec![cx.subscribe_in(&self.name_input, window, |this, _, event, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                this.finish_folder_rename(cx);
+            }
+        })]
+    }
+}
 
 impl LibraryView {
     pub(crate) fn render_nav(&self, library: &Snapshot, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -71,8 +101,8 @@ impl LibraryView {
         let mut folders = filter_group(tr!(cx, "item.folders"), [add]);
         for row in library.folder_tree() {
             let (id, name) = (row.folder.id, row.folder.name.clone());
-            if self.renaming_folder == Some(id) {
-                folders = folders.child(Input::new(&self.folder_rename).id("folder-rename").small());
+            if self.nav.renaming == Some(id) {
+                folders = folders.child(Input::new(&self.nav.name_input).id("folder-rename").small());
                 continue;
             }
             let group = SharedString::from(format!("folder-row-{}", id.0));
@@ -135,7 +165,7 @@ impl LibraryView {
             let doomed = library.only_in_root(root_id);
             let path = root.path.clone();
             let group = SharedString::from(format!("root-row-{}", root.id.0));
-            let open = self.open_dirs.contains(&(root_id, String::new()));
+            let open = self.nav.open_dirs.contains(&(root_id, String::new()));
             roots = roots.child(
                 h_flex()
                     .group(group.clone())
@@ -224,7 +254,7 @@ impl LibraryView {
         let mut rows = Vec::new();
         for name in self.subdirs(root, dir).unwrap_or_default() {
             let path = join(dir, &name);
-            let active = self.disk.as_ref().is_some_and(|(shown, dir)| *shown == root && *dir == path);
+            let active = self.disk.open.as_ref().is_some_and(|(shown, dir)| *shown == root && *dir == path);
             let open_path = path.clone();
             rows.push(
                 h_flex()
@@ -248,7 +278,7 @@ impl LibraryView {
                             .child(name),
                     ),
             );
-            if self.open_dirs.contains(&(root, path.clone())) {
+            if self.nav.open_dirs.contains(&(root, path.clone())) {
                 rows.extend(self.dir_rows(root, &path, depth + 1, cx));
             }
         }
@@ -256,7 +286,7 @@ impl LibraryView {
     }
 
     fn dir_toggle(&self, root: RootId, path: String, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let open = self.open_dirs.contains(&(root, path.clone()));
+        let open = self.nav.open_dirs.contains(&(root, path.clone()));
         let foldable = self.subdirs(root, &path).is_none_or(|subdirs| !subdirs.is_empty());
         div()
             .id(ElementId::Name(format!("fold-dir-{}-{}", root.0, path).into()))
@@ -275,11 +305,11 @@ impl LibraryView {
 
     fn toggle_dir(&mut self, root: RootId, path: String, cx: &mut Context<Self>) {
         let key = (root, path.clone());
-        if !self.open_dirs.remove(&key) {
-            self.open_dirs.insert(key);
+        if !self.nav.open_dirs.remove(&key) {
+            self.nav.open_dirs.insert(key);
             self.load_dir(root, path, cx);
         }
-        let saved: Vec<(i64, &str)> = self.open_dirs.iter().map(|(root, path)| (root.0, path.as_str())).collect();
+        let saved: Vec<(i64, &str)> = self.nav.open_dirs.iter().map(|(root, path)| (root.0, path.as_str())).collect();
         prefs::set(DIR_PREFS, &saved, cx);
         cx.notify();
     }
@@ -294,7 +324,7 @@ impl LibraryView {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        let active = self.tag_manager.is_none() && match (&self.disk, &scope) {
+        let active = !self.tags.is_open() && match (&self.disk.open, &scope) {
             (Some((shown, dir)), Scope::Root(root)) => shown == root && dir.is_empty(),
             (Some(_), _) => false,
             (None, Scope::All) => self.filter.scope == scope && self.filter.tag.is_none(),
@@ -311,10 +341,10 @@ impl LibraryView {
         let mut tags = library.tag_counts();
         tags.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
         let more = tags.len().saturating_sub(TAGS_LISTED);
-        let listed = if self.all_tags { tags.len() } else { TAGS_LISTED };
+        let listed = if self.nav.all_tags { tags.len() } else { TAGS_LISTED };
         let rows = tags.into_iter().take(listed).map(|(tag, count)| {
             let id = tag.id;
-            let active = self.disk.is_none() && self.tag_manager.is_none() && self.filter.tag == Some(id);
+            let active = self.is_browsing() && self.filter.tag == Some(id);
             nav_row(format!("nav-tag-{}", id.0).into(), format!("#{}", tag.name).into(), 0, count, active, cx.theme())
                 .on_click(cx.listener(move |this, _, window, cx| this.show_tag(id, window, cx)))
         });
@@ -322,13 +352,13 @@ impl LibraryView {
             .ghost()
             .xsmall()
             .label(tr!(cx, "condition.edit"))
-            .selected(self.tag_manager.is_some())
+            .selected(self.tags.is_open())
             .on_click(cx.listener(|this, _, window, cx| this.open_tag_manager(window, cx)));
         Some(filter_group(tr!(cx, "item.my_tags"), [manage]).children(rows).when(more > 0, |this| {
-            let label = if self.all_tags { tr!(cx, "nav.less") } else { tr!(cx, "tree.more", count = more) };
+            let label = if self.nav.all_tags { tr!(cx, "nav.less") } else { tr!(cx, "tree.more", count = more) };
             this.child(h_flex().child(Button::new("nav-all-tags").ghost().xsmall().label(label).on_click(cx.listener(
                 |this, _, _, cx| {
-                    this.all_tags = !this.all_tags;
+                    this.nav.all_tags = !this.nav.all_tags;
                     cx.notify();
                 },
             ))))
@@ -376,7 +406,7 @@ impl LibraryView {
             };
             let moved = moved.await;
             this.update(cx, |this, cx| {
-                this.notice = (moved == Some(false)).then_some("root.overlaps");
+                this.status.show((moved == Some(false)).then_some("root.overlaps"));
                 if moved == Some(true) {
                     this.scan(None, cx);
                 }
@@ -399,9 +429,8 @@ impl LibraryView {
                 this.update(cx, |this, cx| {
                     for path in paths {
                         let library = this.store.read(cx).snapshot();
-                        let known = library.is_some_and(|library| library.roots().iter().any(|(root, _)| comparable(&root.path) == comparable(&path.to_string_lossy())));
-                        let overlaps = !known && library.is_some_and(|library| library.overlaps_root(&path, None));
-                        this.notice = overlaps.then_some("root.overlaps");
+                        let overlaps = library.is_some_and(|library| !library.can_add_root(&path));
+                        this.status.show(overlaps.then_some("root.overlaps"));
                         if !overlaps {
                             this.scan(Some(path), cx);
                         }
@@ -449,8 +478,8 @@ impl LibraryView {
     }
 
     fn start_folder_rename(&mut self, folder: FolderId, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.renaming_folder = Some(folder);
-        self.folder_rename.update(cx, |input, cx| {
+        self.nav.renaming = Some(folder);
+        self.nav.name_input.update(cx, |input, cx| {
             input.set_value(name.to_owned(), window, cx);
             input.focus(window, cx);
             input.select_all(window, cx);
@@ -459,10 +488,10 @@ impl LibraryView {
     }
 
     pub(crate) fn finish_folder_rename(&mut self, cx: &mut Context<Self>) {
-        let Some(folder) = self.renaming_folder.take() else {
+        let Some(folder) = self.nav.renaming.take() else {
             return;
         };
-        let name = self.folder_rename.read(cx).value().trim().to_owned();
+        let name = self.nav.name_input.read(cx).value().trim().to_owned();
         self.edit(Edit::Folder, cx, move |library| library.rename_folder(folder, &name));
         cx.notify();
     }

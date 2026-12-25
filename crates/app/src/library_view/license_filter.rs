@@ -4,7 +4,7 @@ use gpui_kit::component::select::Select;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use snowcase_core::ingest::vn3::{Vn3Answer, Vn3Item};
+use snowcase_core::{Vn3Answer, Vn3Item};
 use snowcase_core::snapshot::{LicenseCondition, LicenseMarks};
 
 use crate::i18n::tr;
@@ -32,7 +32,7 @@ pub(crate) fn marks_label(marks: LicenseMarks, cx: &App) -> Option<SharedString>
 
 impl LibraryView {
     fn license_item(&self, cx: &App) -> Option<Vn3Item> {
-        let letter = self.license_item.read(cx).selected_value()?.chars().next()?;
+        let letter = self.top_bar.license_item.read(cx).selected_value()?.chars().next()?;
         Vn3Item::ALL.into_iter().find(|item| item.letter() == letter)
     }
 
@@ -115,7 +115,7 @@ impl LibraryView {
             .child(
                 div()
                     .w(px(260.))
-                    .child(Select::new(&self.license_item).id("license-item").placeholder(tr!(cx, "license.pick_item")).small()),
+                    .child(Select::new(&self.top_bar.license_item).id("license-item").placeholder(tr!(cx, "license.pick_item")).small()),
             )
             .children(options)
             .when(!self.filter.license.is_empty(), |this| {

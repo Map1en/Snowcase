@@ -4,13 +4,13 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::Input;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::TagId;
-use snowcase_core::ingest::names::tag_key;
+use snowcase_core::tag_key;
 use snowcase_core::snapshot::{Snapshot, TagUse};
 use snowcase_core::library::Edit;
 
@@ -41,11 +41,54 @@ pub(crate) struct TagManager {
     scroll: VirtualListScrollHandle,
 }
 
+pub(crate) struct TagState {
+    find: Entity<InputState>,
+    pub(super) manager: Option<TagManager>,
+    rename: Entity<InputState>,
+}
+
+impl TagState {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<LibraryView>) -> Self {
+        Self {
+            find: cx.new(|cx| InputState::new(window, cx)),
+            manager: None,
+            rename: cx.new(|cx| InputState::new(window, cx)),
+        }
+    }
+
+    pub(super) fn localize(&self, window: &mut Window, cx: &mut Context<LibraryView>) {
+        set_placeholder(&self.find, "tags.find", window, cx);
+    }
+
+    pub(super) fn subscriptions(&self, window: &mut Window, cx: &mut Context<LibraryView>) -> Vec<Subscription> {
+        vec![
+            cx.subscribe_in(&self.find, window, |this, _, event, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.refresh_tags(cx);
+                }
+            }),
+            cx.subscribe_in(&self.rename, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.finish_rename(window, cx);
+                }
+            }),
+        ]
+    }
+
+    pub(super) fn is_open(&self) -> bool {
+        self.manager.is_some()
+    }
+
+    pub(super) fn close(&mut self) {
+        self.manager = None;
+    }
+}
+
 impl LibraryView {
     pub(crate) fn open_tag_manager(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.disk = None;
-        self.tag_find.update(cx, |input, cx| input.set_value("", window, cx));
-        self.tag_manager = Some(TagManager {
+        self.disk.close();
+        self.tags.find.update(cx, |input, cx| input.set_value("", window, cx));
+        self.tags.manager = Some(TagManager {
             sort: TagSort::Uses,
             rows: Vec::new(),
             picked: BTreeSet::new(),
@@ -56,8 +99,8 @@ impl LibraryView {
     }
 
     pub(crate) fn refresh_tags(&mut self, cx: &mut Context<Self>) {
-        let find = tag_key(&self.tag_find.read(cx).value());
-        let (Some(manager), Some(library)) = (&mut self.tag_manager, self.store.read(cx).snapshot()) else {
+        let find = tag_key(&self.tags.find.read(cx).value());
+        let (Some(manager), Some(library)) = (&mut self.tags.manager, self.store.read(cx).snapshot()) else {
             return;
         };
         let mut rows = library.tag_uses();
@@ -77,17 +120,17 @@ impl LibraryView {
     }
 
     fn pick_tags(&mut self, tags: impl IntoIterator<Item = TagId>, cx: &mut Context<Self>) {
-        if let Some(manager) = &mut self.tag_manager {
+        if let Some(manager) = &mut self.tags.manager {
             manager.picked.extend(tags);
         }
         cx.notify();
     }
 
     fn start_rename(&mut self, tag: TagId, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(manager) = &mut self.tag_manager {
+        if let Some(manager) = &mut self.tags.manager {
             manager.renaming = Some(tag);
         }
-        self.tag_rename.update(cx, |input, cx| {
+        self.tags.rename.update(cx, |input, cx| {
             input.set_value(name.to_owned(), window, cx);
             input.focus(window, cx);
         });
@@ -95,8 +138,8 @@ impl LibraryView {
     }
 
     pub(crate) fn finish_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let name = self.tag_rename.read(cx).value().trim().to_owned();
-        let Some(tag) = self.tag_manager.as_ref().and_then(|manager| manager.renaming).filter(|_| !name.is_empty()) else {
+        let name = self.tags.rename.read(cx).value().trim().to_owned();
+        let Some(tag) = self.tags.manager.as_ref().and_then(|manager| manager.renaming).filter(|_| !name.is_empty()) else {
             return;
         };
         let taken = self.store.read(cx).snapshot().and_then(|library| library.tag_with_name(&name)).filter(|other| other.id != tag);
@@ -104,7 +147,7 @@ impl LibraryView {
             self.merge_tags([tag].into(), other.id, &other.name, window, cx);
             return;
         }
-        if let Some(manager) = &mut self.tag_manager {
+        if let Some(manager) = &mut self.tags.manager {
             manager.renaming = None;
         }
         self.edit(Edit::Tags, cx, move |library| library.rename_tag(tag, &name));
@@ -118,7 +161,7 @@ impl LibraryView {
             if this.filter.tag.is_some_and(|tag| others.contains(&tag)) {
                 this.pick_filter(FilterField::Tag, Some(into.0.to_string()), window, cx);
             }
-            if let Some(manager) = this.tag_manager.as_mut().filter(|manager| manager.picked.contains(&into)) {
+            if let Some(manager) = this.tags.manager.as_mut().filter(|manager| manager.picked.contains(&into)) {
                 manager.picked.clear();
             }
             this.edit(Edit::Tags, cx, move |library| library.merge_tags(&others, into));
@@ -167,19 +210,19 @@ impl LibraryView {
             .border_b_1()
             .border_color(theme.border)
             .child(div().text_sm().font_semibold().child(format!("{} · {}", tr!(cx, "item.my_tags"), library.tags().len())))
-            .child(div().w(px(220.)).child(Input::new(&self.tag_find).id("tag-find").cleanable(true).small()))
+            .child(div().w(px(220.)).child(Input::new(&self.tags.find).id("tag-find").cleanable(true).small()))
             .child(div().flex_1())
             .child(ButtonGroup::new("tag-sort").ghost().small().children(SORTS.map(|(sort, id, key)| {
                 Button::new(id).label(tr!(cx, key)).selected(manager.sort == sort)
             })).on_click(cx.listener(|this, selected: &Vec<usize>, _, cx| {
-                if let (Some(manager), Some((sort, ..))) = (&mut this.tag_manager, selected.first().and_then(|ix| SORTS.get(*ix))) {
+                if let (Some(manager), Some((sort, ..))) = (&mut this.tags.manager, selected.first().and_then(|ix| SORTS.get(*ix))) {
                     manager.sort = *sort;
                 }
                 this.refresh_tags(cx);
             })))
             .child(Button::new("close-tags").outline().small().label(tr!(cx, "condition.done")).on_click(cx.listener(
                 |this, _, _, cx| {
-                    this.tag_manager = None;
+                    this.tags.close();
                     cx.notify();
                 },
             )));
@@ -194,7 +237,7 @@ impl LibraryView {
                 .overflow_hidden()
                 .child(
                     v_virtual_list(cx.entity(), "tag-list", sizes, |this, range, _, cx| {
-                        let Some(manager) = &this.tag_manager else {
+                        let Some(manager) = &this.tags.manager else {
                             return Vec::new();
                         };
                         range.filter_map(|ix| Some(this.render_tag_row(ix, manager.rows.get(ix)?, manager, cx))).collect()
@@ -225,7 +268,7 @@ impl LibraryView {
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_tags([tag, id], cx)))
         });
         let name = if manager.renaming == Some(tag) {
-            div().w_full().child(Input::new(&self.tag_rename).id("tag-rename").small()).into_any_element()
+            div().w_full().child(Input::new(&self.tags.rename).id("tag-rename").small()).into_any_element()
         } else {
             h_flex()
                 .child(Button::new(("tag-name", ix)).ghost().small().label(format!("#{}", row.tag.name)).on_click(cx.listener(
@@ -250,7 +293,7 @@ impl LibraryView {
             .hover(|this| this.bg(theme.list_hover))
             .child(Checkbox::new(("pick-tag", ix)).checked(manager.picked.contains(&tag)).on_click(cx.listener(
                 move |this, checked: &bool, _, cx| {
-                    if let Some(manager) = &mut this.tag_manager {
+                    if let Some(manager) = &mut this.tags.manager {
                         if *checked {
                             manager.picked.insert(tag);
                         } else {
@@ -275,7 +318,7 @@ impl LibraryView {
             )
             .child(Button::new(("rename-tag", ix)).ghost().xsmall().label(tr!(cx, "tags.rename")).on_click(cx.listener(
                 move |this, _, window, cx| {
-                    if this.tag_manager.as_ref().is_some_and(|manager| manager.renaming == Some(tag)) {
+                    if this.tags.manager.as_ref().is_some_and(|manager| manager.renaming == Some(tag)) {
                         this.finish_rename(window, cx);
                     } else {
                         this.start_rename(tag, &old_name, window, cx);
@@ -314,7 +357,7 @@ impl LibraryView {
                 .children(picked.into_iter().map(|tag| {
                     Button::new(("keep-tag", tag.id.0 as usize)).outline().small().label(format!("#{}", tag.name)).on_click(cx.listener(
                         move |this, _, window, cx| {
-                            let picked = this.tag_manager.as_ref().map(|manager| manager.picked.clone()).unwrap_or_default();
+                            let picked = this.tags.manager.as_ref().map(|manager| manager.picked.clone()).unwrap_or_default();
                             this.merge_tags(picked, tag.id, &tag.name, window, cx);
                         },
                     ))
@@ -322,7 +365,7 @@ impl LibraryView {
                 .child(div().flex_1())
                 .child(Button::new("merge-clear").ghost().small().label(tr!(cx, "batch.clear")).on_click(cx.listener(
                     |this, _, _, cx| {
-                        if let Some(manager) = &mut this.tag_manager {
+                        if let Some(manager) = &mut this.tags.manager {
                             manager.picked.clear();
                         }
                         cx.notify();

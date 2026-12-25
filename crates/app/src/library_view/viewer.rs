@@ -20,13 +20,32 @@ pub(crate) struct Viewer {
     pub error: Option<String>,
 }
 
+pub(crate) struct ViewerState {
+    pub(super) open: Option<Viewer>,
+    focus: FocusHandle,
+}
+
+impl ViewerState {
+    pub(super) fn new(cx: &App) -> Self {
+        Self { open: None, focus: cx.focus_handle() }
+    }
+
+    pub(super) fn close(&mut self) {
+        self.open = None;
+    }
+
+    pub(super) fn refresh(&mut self, library: &Snapshot) {
+        self.open = self.open.take().filter(|viewer| library.item(viewer.item).is_some());
+    }
+}
+
 impl LibraryView {
     pub(crate) fn open_viewer(&mut self, item: ItemId, window: &mut Window, cx: &mut Context<Self>) {
         let pictures = self.store.read(cx).snapshot().map(|library| library.pictures(item)).unwrap_or_default();
         let ix = pictures.iter().position(|picture| picture.cover).unwrap_or(0);
         let shown = pictures.into_iter().nth(ix);
-        self.viewer = Some(Viewer { item, ix, shown, busy: false, unreadable: 0, error: None });
-        self.viewer_focus.focus(window, cx);
+        self.viewer.open = Some(Viewer { item, ix, shown, busy: false, unreadable: 0, error: None });
+        self.viewer.focus.focus(window, cx);
         let known = self.store.read(cx).snapshot().is_none_or(|library| library.gallery_known(item));
         if known {
             self.load_shown_picture(cx);
@@ -39,7 +58,7 @@ impl LibraryView {
 
     pub(crate) fn follow_viewer(&mut self, cx: &mut Context<Self>) {
         let library = self.store.read(cx).snapshot();
-        let Some((viewer, library)) = self.viewer.as_mut().zip(library) else {
+        let Some((viewer, library)) = self.viewer.open.as_mut().zip(library) else {
             return;
         };
         let mut pictures = library.pictures(viewer.item);
@@ -51,13 +70,13 @@ impl LibraryView {
     }
 
     fn wait_for_pictures(&mut self, item: ItemId, url: Option<String>, work: Task<Result<(), String>>, cx: &mut Context<Self>) {
-        if let Some(viewer) = &mut self.viewer {
+        if let Some(viewer) = &mut self.viewer.open {
             viewer.busy = true;
         }
         cx.spawn(async move |this, cx| {
             let done = work.await;
             this.update(cx, |this, cx| {
-                if let Some(viewer) = this.viewer.as_mut().filter(|viewer| viewer.item == item) {
+                if let Some(viewer) = this.viewer.open.as_mut().filter(|viewer| viewer.item == item) {
                     viewer.busy = false;
                     let still_shown = url.is_none() || viewer.shown.as_ref().and_then(|picture| picture.url()) == url.as_deref();
                     match done.err().filter(|_| still_shown) {
@@ -73,12 +92,12 @@ impl LibraryView {
     }
 
     fn shown_picture(&self) -> Option<(ItemId, ItemPicture)> {
-        let viewer = self.viewer.as_ref()?;
+        let viewer = self.viewer.open.as_ref()?;
         Some((viewer.item, viewer.shown.clone()?))
     }
 
     fn load_shown_picture(&mut self, cx: &mut Context<Self>) {
-        let Some((item, picture)) = self.shown_picture().filter(|_| self.viewer.as_ref().is_some_and(|viewer| !viewer.busy && viewer.error.is_none())) else {
+        let Some((item, picture)) = self.shown_picture().filter(|_| self.viewer.open.as_ref().is_some_and(|viewer| !viewer.busy && viewer.error.is_none())) else {
             return;
         };
         let (PictureSource::Store { url, missing: false }, None) = (picture.source, picture.path) else {
@@ -90,7 +109,7 @@ impl LibraryView {
 
     fn turn(&mut self, forward: bool, cx: &mut Context<Self>) {
         let library = self.store.read(cx).snapshot();
-        let Some((viewer, library)) = self.viewer.as_mut().zip(library) else {
+        let Some((viewer, library)) = self.viewer.open.as_mut().zip(library) else {
             return;
         };
         let mut pictures = library.pictures(viewer.item);
@@ -107,7 +126,7 @@ impl LibraryView {
     }
 
     fn close_viewer(&mut self, cx: &mut Context<Self>) {
-        self.viewer = None;
+        self.viewer.close();
         cx.notify();
     }
 
@@ -135,7 +154,7 @@ impl LibraryView {
                     this.store.update(cx, |store, cx| store.change_unless_restored(epoch, write, cx)).detach();
                 }
                 Err(error) => {
-                    if let Some(viewer) = &mut this.viewer {
+                    if let Some(viewer) = &mut this.viewer.open {
                         viewer.error = Some(error);
                     }
                     cx.notify();
@@ -163,7 +182,7 @@ impl LibraryView {
             let (good, bad): (Vec<_>, Vec<_>) = read.into_iter().partition(Result::is_ok);
             let good: Vec<NewPicture> = good.into_iter().flatten().collect();
             this.update(cx, |this, cx| {
-                if let Some(viewer) = this.viewer.as_mut().filter(|viewer| viewer.item == item) {
+                if let Some(viewer) = this.viewer.open.as_mut().filter(|viewer| viewer.item == item) {
                     viewer.unreadable = bad.len();
                 }
                 if !good.is_empty() {
@@ -227,7 +246,7 @@ impl LibraryView {
         div()
             .id("viewer")
             .test_support()
-            .track_focus(&self.viewer_focus)
+            .track_focus(&self.viewer.focus)
             .occlude()
             .absolute()
             .inset_0()

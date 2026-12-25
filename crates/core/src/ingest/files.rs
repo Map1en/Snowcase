@@ -15,7 +15,7 @@ pub struct FileInfo {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub enum InspectError {
+pub(crate) enum InspectError {
     #[error("{0} is not a file")]
     NotAFile(PathBuf),
     #[error("{0} is not a valid UTF-8 path")]
@@ -24,7 +24,7 @@ pub enum InspectError {
     Io { path: PathBuf, source: io::Error },
 }
 
-pub fn inspect_file(path: &Path) -> Result<FileInfo, InspectError> {
+pub(crate) fn inspect_file(path: &Path) -> Result<FileInfo, InspectError> {
     let io_error = |source| InspectError::Io {
         path: path.to_path_buf(),
         source,
@@ -57,7 +57,7 @@ pub fn inspect_file(path: &Path) -> Result<FileInfo, InspectError> {
     })
 }
 
-pub fn collect_files(paths: &[PathBuf]) -> Vec<PathBuf> {
+pub(crate) fn collect_files(paths: &[PathBuf]) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let mut pending: Vec<PathBuf> = paths.iter().rev().cloned().collect();
     while let Some(path) = pending.pop() {

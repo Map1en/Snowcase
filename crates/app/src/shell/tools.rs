@@ -3,7 +3,7 @@ use std::path::Path;
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
 use gpui_kit::*;
-use snowcase_core::ingest::project::find_projects;
+use snowcase_core::unity::find_projects;
 use snowcase_core::library::{Edit, Library};
 
 use super::{Page, Shell};

@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -7,16 +7,16 @@ use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui_kit::*;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
-use snowcase_core::ingest::project::forget_unpacked_packages;
+use snowcase_core::unity::forget_unpacked_packages;
 use snowcase_core::RootId;
-use snowcase_core::library::{below, comparable};
+use snowcase_core::library::{changed_root, comparable};
 
 use super::LibraryStore;
+use crate::platform::drives::is_internal;
 
 const TICK: Duration = Duration::from_secs(1);
 pub(super) const QUIET: Duration = Duration::from_secs(3);
 pub(super) const LONGEST: Duration = Duration::from_secs(300);
-const UNFINISHED: [&str; 5] = [".crdownload", ".part", ".tmp", ".partial", ".download"];
 
 #[derive(Default)]
 struct Heard {
@@ -39,15 +39,7 @@ impl Heard {
     }
 
     fn paths(&mut self, paths: &[PathBuf]) {
-        for path in paths {
-            let path = comparable(&path.to_string_lossy());
-            let root = self.roots.iter().find(|(_, root)| path == *root || below(&path, root).is_some());
-            if let Some((root, _)) = root.filter(|(root, _)| !self.changed.contains(root))
-                && matters(&path, &self.projects)
-            {
-                self.changed.insert(*root);
-            }
-        }
+        self.changed.extend(paths.iter().filter_map(|path| changed_root(path, &self.roots, &self.projects)));
     }
 }
 
@@ -59,11 +51,6 @@ pub(super) struct Watching {
     waiting: HashMap<RootId, (Instant, Instant)>,
     ticking: Option<Task<()>>,
     _events: Option<Task<()>>,
-}
-
-fn matters(path: &str, projects: &[String]) -> bool {
-    let unfinished = UNFINISHED.iter().any(|ending| path.ends_with(ending));
-    !unfinished && !projects.iter().any(|project| path == project || below(path, project).is_some())
 }
 
 impl LibraryStore {
@@ -90,7 +77,7 @@ impl LibraryStore {
     }
 
     #[cfg(test)]
-    pub(super) fn hear(&mut self, path: &Path, cx: &mut Context<Self>) {
+    pub(super) fn hear(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
         self.tell_watcher();
         self.watching.heard.lock().unwrap().paths(&[path.to_path_buf()]);
         self.disk_changed(cx);
@@ -208,89 +195,14 @@ impl LibraryStore {
     }
 }
 
-#[cfg(windows)]
-fn is_internal(path: &Path) -> bool {
-    use std::path::{Component, Prefix};
-
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::Storage::FileSystem::{
-        BusType1394, BusTypeSd, BusTypeUsb, CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, GetDriveTypeW, OPEN_EXISTING,
-    };
-    use windows_sys::Win32::System::IO::DeviceIoControl;
-    use windows_sys::Win32::System::Ioctl::{
-        IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
-    };
-
-    const FIXED: u32 = 3;
-    let Ok(real) = path.canonicalize() else {
-        return false;
-    };
-    let Some(Component::Prefix(prefix)) = real.components().next() else {
-        return false;
-    };
-    let letter = match prefix.kind() {
-        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => char::from(letter),
-        _ => return false,
-    };
-    let wide = |text: String| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (root, volume) = (wide(format!("{letter}:\\")), wide(format!("\\\\.\\{letter}:")));
-    // SAFETY: both strings are NUL-terminated and outlive the calls.
-    let handle = unsafe {
-        if GetDriveTypeW(root.as_ptr()) != FIXED {
-            return false;
-        }
-        CreateFileW(volume.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut())
-    };
-    if handle == INVALID_HANDLE_VALUE {
-        return false;
-    }
-    let query = STORAGE_PROPERTY_QUERY { PropertyId: StorageDeviceProperty, QueryType: PropertyStandardQuery, AdditionalParameters: [0] };
-    let mut descriptor = STORAGE_DEVICE_DESCRIPTOR::default();
-    let mut returned = 0;
-    // SAFETY: the handle is open, both buffers are live and their exact sizes are passed.
-    let answered = unsafe {
-        let answered = DeviceIoControl(
-            handle,
-            IOCTL_STORAGE_QUERY_PROPERTY,
-            (&raw const query).cast(),
-            size_of_val(&query) as u32,
-            (&raw mut descriptor).cast(),
-            size_of_val(&descriptor) as u32,
-            &mut returned,
-            std::ptr::null_mut(),
-        );
-        CloseHandle(handle);
-        answered
-    };
-    answered != 0 && ![BusTypeUsb, BusTypeSd, BusType1394].contains(&descriptor.BusType)
-}
-
-#[cfg(not(windows))]
-fn is_internal(_: &Path) -> bool {
-    false
-}
-
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use std::collections::HashSet;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     use snowcase_core::RootId;
 
-    use super::{Heard, is_internal, matters};
-
-    #[test]
-    fn unfinished_downloads_and_unity_projects_do_not_matter() {
-        let projects = ["d:/booth/my world".to_owned()];
-        for (path, expected) in [
-            ("d:/booth/coat.zip", true),
-            ("d:/booth/coat.zip.crdownload", false),
-            ("d:/booth/my world/library/x.bin", false),
-            ("d:/booth/my world 2/coat.zip", true),
-        ] {
-            assert_eq!(matters(path, &projects), expected, "{path}");
-        }
-    }
+    use super::Heard;
 
     #[test]
     fn a_flood_of_events_is_heard_as_one_change_per_folder() {
@@ -301,11 +213,5 @@ mod tests {
         assert_eq!(heard.changed, HashSet::from([RootId(1)]));
         heard.take_in(Err(notify::Error::generic("the folder is gone")));
         assert!(heard.broken && heard.changed.len() == 2);
-    }
-
-    #[test]
-    fn a_network_share_is_never_watched() {
-        assert!(!is_internal(Path::new(r"\\server\share\BOOTH")));
-        assert!(!is_internal(Path::new("BOOTH")));
     }
 }

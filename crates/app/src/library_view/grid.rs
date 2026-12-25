@@ -5,13 +5,14 @@ use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use snowcase_core::snapshot::{Hit, Snapshot, SortKey, item_node};
+use snowcase_core::snapshot::{Hit, Listed, Snapshot, SortKey, item_node};
 use snowcase_core::{FacetKey, ItemId};
 
 use crate::i18n::tr;
 use crate::library_store::LibraryStore;
 use crate::library_view::*;
 use crate::library_view::widgets::*;
+use crate::utils::prefs;
 
 pub(crate) const CARD_WIDTH: f32 = 172.;
 
@@ -37,10 +38,80 @@ impl Render for ResizeColumn {
     }
 }
 
+const VIEW_PREFS: &str = "library.view";
+
+const COLUMN_WIDTHS: [f32; 5] = [140., 70., 110., 80., 110.];
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub(super) struct ViewPrefs {
+    pub(super) list_view: bool,
+    pub(super) sort: SortKey,
+    pub(super) reversed: bool,
+    widths: [f32; 5],
+}
+
+impl Default for ViewPrefs {
+    fn default() -> Self {
+        Self { list_view: false, sort: SortKey::Added, reversed: false, widths: COLUMN_WIDTHS }
+    }
+}
+
+pub(crate) struct GridState {
+    pub(super) rows: Vec<ItemId>,
+    pub(super) parts: Vec<Vec<Part>>,
+    pub(super) view: ViewPrefs,
+    pub(super) width: Pixels,
+    pub(super) scroll: VirtualListScrollHandle,
+    pub(super) open_hits: HashSet<ItemId>,
+    resize_origin: Option<(Pixels, f32)>,
+    looking_for_parts: bool,
+    visible: std::ops::Range<usize>,
+    listed: Option<(Filter, SortKey, bool)>,
+}
+
+impl GridState {
+    pub(super) fn new(cx: &App) -> Self {
+        Self {
+            rows: Vec::new(),
+            parts: Vec::new(),
+            view: prefs::get(VIEW_PREFS, cx).unwrap_or_default(),
+            width: px(0.),
+            scroll: VirtualListScrollHandle::new(),
+            open_hits: HashSet::new(),
+            resize_origin: None,
+            looking_for_parts: false,
+            visible: 0..0,
+            listed: None,
+        }
+    }
+
+    pub(super) fn fold_hits(&mut self) {
+        self.open_hits.clear();
+    }
+
+    fn save_view(&self, cx: &mut App) {
+        prefs::set(VIEW_PREFS, &self.view, cx);
+    }
+
+    pub(super) fn list(&mut self, library: &Snapshot, filter: &Filter) {
+        let Listed { rows, parts } = library.list(filter, self.view.sort, self.view.reversed);
+        self.rows = rows;
+        self.looking_for_parts = parts.is_some();
+        self.parts = parts.unwrap_or_default();
+        self.visible = 0..0;
+        let listed = Some((filter.clone(), self.view.sort, self.view.reversed));
+        if self.listed != listed {
+            self.listed = listed;
+            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        }
+    }
+}
+
 impl LibraryView {
     pub(crate) fn render_results_bar(&self, total: usize, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let sort = self.sort;
+        let sort = self.grid.view.sort;
         let descending = self.descending();
         h_flex()
             .gap_2()
@@ -55,9 +126,9 @@ impl LibraryView {
                 div()
                     .id("result-count")
                     .flex_1()
-                    .child(tr!(cx, "status.count", shown = self.rows.len(), total = total)),
+                    .child(tr!(cx, "status.count", shown = self.grid.rows.len(), total = total)),
             )
-            .when(!self.rows.is_empty(), |this| {
+            .when(!self.grid.rows.is_empty(), |this| {
                 this.child(
                     Button::new("choose-all")
                         .ghost()
@@ -82,13 +153,13 @@ impl LibraryView {
                             .selected(sort == SortKey::Size),
                     ])
                     .on_click(cx.listener(|this, selected: &Vec<usize>, _, cx| {
-                        this.sort = match selected.first() {
+                        this.grid.view.sort = match selected.first() {
                             Some(1) => SortKey::Name,
                             Some(2) => SortKey::Size,
                             _ => SortKey::Added,
                         };
-                        this.reversed = false;
-                        this.save_view(cx);
+                        this.grid.view.reversed = false;
+                        this.grid.save_view(cx);
                         this.refresh(cx);
                     })),
             )
@@ -99,8 +170,8 @@ impl LibraryView {
                     .icon(if descending { IconName::SortDescending } else { IconName::SortAscending })
                     .tooltip(tr!(cx, "sort.direction"))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.reversed = !this.reversed;
-                        this.save_view(cx);
+                        this.grid.view.reversed = !this.grid.view.reversed;
+                        this.grid.save_view(cx);
                         this.refresh(cx);
                     })),
             )
@@ -112,41 +183,41 @@ impl LibraryView {
                         Button::new("view-grid")
                             .icon(IconName::LayoutDashboard)
                             .tooltip(tr!(cx, "view.grid"))
-                            .selected(!self.list_view),
+                            .selected(!self.grid.view.list_view),
                         Button::new("view-list")
                             .icon(IconName::Menu)
                             .tooltip(tr!(cx, "view.list"))
-                            .selected(self.list_view),
+                            .selected(self.grid.view.list_view),
                     ])
                     .on_click(cx.listener(|this, selected: &Vec<usize>, _, cx| {
-                        this.list_view = selected.first() == Some(&1);
-                        this.save_view(cx);
+                        this.grid.view.list_view = selected.first() == Some(&1);
+                        this.grid.save_view(cx);
                         cx.notify();
                     })),
             )
     }
 
     fn columns(&self) -> usize {
-        let usable = f32::from(self.grid_width) - GRID_PADDING * 2. + GRID_GAP;
+        let usable = f32::from(self.grid.width) - GRID_PADDING * 2. + GRID_GAP;
         ((usable / (CARD_WIDTH + GRID_GAP)).floor() as usize).max(1)
     }
 
     pub(crate) fn scroll_to_row(&self, ix: usize) {
-        self.grid_scroll.scroll_to_item(if self.list_view { ix } else { ix / self.columns() }, ScrollStrategy::Center);
+        self.grid.scroll.scroll_to_item(if self.grid.view.list_view { ix } else { ix / self.columns() }, ScrollStrategy::Center);
     }
 
     fn card_to_keep_in_view(&mut self, width: Pixels) -> Option<usize> {
         let before = self.columns();
-        self.grid_width = width;
-        let selected = self.selected.and_then(|id| self.rows.iter().position(|row| *row == id));
+        self.grid.width = width;
+        let selected = self.selected.and_then(|id| self.grid.rows.iter().position(|row| *row == id));
         selected.filter(|_| self.columns() != before)
     }
 
     pub(crate) fn show_rows(&mut self, range: std::ops::Range<usize>, cx: &mut Context<Self>) {
-        let range = range.start.min(self.rows.len())..range.end.min(self.rows.len());
-        if self.visible != range {
-            let shown = self.rows[range.clone()].to_vec();
-            self.visible = range;
+        let range = range.start.min(self.grid.rows.len())..range.end.min(self.grid.rows.len());
+        if self.grid.visible != range {
+            let shown = self.grid.rows[range.clone()].to_vec();
+            self.grid.visible = range;
             self.store.update(cx, |store, _| store.set_visible(shown));
         }
     }
@@ -156,7 +227,7 @@ impl LibraryView {
         canvas(
             move |bounds, _, cx| {
                 let resized = view.update(cx, |this, _| {
-                    (this.grid_width != bounds.size.width).then(|| this.card_to_keep_in_view(bounds.size.width))
+                    (this.grid.width != bounds.size.width).then(|| this.card_to_keep_in_view(bounds.size.width))
                 });
                 if let Ok(Some(kept)) = resized {
                     let view = view.clone();
@@ -184,8 +255,8 @@ impl LibraryView {
     pub(crate) fn render_grid(&self, cx: &Context<Self>) -> AnyElement {
         let columns = self.columns();
         let sizes = Rc::new(vec![
-            size(self.grid_width, px(CARD_HEIGHT + GRID_GAP));
-            self.rows.len().div_ceil(columns)
+            size(self.grid.width, px(CARD_HEIGHT + GRID_GAP));
+            self.grid.rows.len().div_ceil(columns)
         ]);
         div()
             .relative()
@@ -203,7 +274,7 @@ impl LibraryView {
                     range
                         .map(|row| {
                             let start = row * columns;
-                            let end = (start + columns).min(this.rows.len());
+                            let end = (start + columns).min(this.grid.rows.len());
                             h_flex()
                                 .gap(px(GRID_GAP))
                                 .px(px(GRID_PADDING))
@@ -212,16 +283,16 @@ impl LibraryView {
                         })
                         .collect()
                 })
-                .track_scroll(&self.grid_scroll)
+                .track_scroll(&self.grid.scroll)
                 .size_full(),
             )
-            .child(Scrollbar::vertical(&self.grid_scroll))
+            .child(Scrollbar::vertical(&self.grid.scroll))
             .into_any_element()
     }
 
     pub(crate) fn render_card(&self, ix: usize, library: &Snapshot, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let Some(item) = self.rows.get(ix).and_then(|id| library.item(*id)) else {
+        let Some(item) = self.grid.rows.get(ix).and_then(|id| library.item(*id)) else {
             return div().into_any_element();
         };
         let id = item.id;
@@ -303,23 +374,23 @@ impl LibraryView {
     }
 
     pub(crate) fn descending(&self) -> bool {
-        matches!(self.sort, SortKey::Added | SortKey::Size) != self.reversed
+        matches!(self.grid.view.sort, SortKey::Added | SortKey::Size) != self.grid.view.reversed
     }
 
     pub(crate) fn sort_by_column(&mut self, sort: SortKey, cx: &mut Context<Self>) {
-        if self.sort == sort {
-            self.reversed = !self.reversed;
+        if self.grid.view.sort == sort {
+            self.grid.view.reversed = !self.grid.view.reversed;
         } else {
-            self.sort = sort;
-            self.reversed = false;
+            self.grid.view.sort = sort;
+            self.grid.view.reversed = false;
         }
-        self.save_view(cx);
+        self.grid.save_view(cx);
         self.refresh(cx);
     }
 
     pub(crate) fn render_list(&self, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let sizes = Rc::new(vec![size(px(0.), px(ROW_HEIGHT)); self.rows.len()]);
+        let sizes = Rc::new(vec![size(px(0.), px(ROW_HEIGHT)); self.grid.rows.len()]);
         let labels: [SharedString; 6] = [
             tr!(cx, "item.name"),
             tr!(cx, "filter.shop"),
@@ -333,7 +404,7 @@ impl LibraryView {
             .enumerate()
             .map(|(ix, label)| {
                 let sort = COLUMN_SORTS[ix];
-                let active = self.sort == sort;
+                let active = self.grid.view.sort == sort;
                 let arrow = active.then(|| {
                     Icon::new(if self.descending() { IconName::SortDescending } else { IconName::SortAscending })
                         .size(px(12.))
@@ -366,7 +437,7 @@ impl LibraryView {
                 .border_b_1()
                 .border_color(theme.border),
             cells,
-            self.widths,
+            self.grid.view.widths,
             false,
         );
         v_flex()
@@ -388,10 +459,10 @@ impl LibraryView {
                             };
                             range.map(|ix| this.render_row(ix, library, cx)).collect()
                         })
-                        .track_scroll(&self.grid_scroll)
+                        .track_scroll(&self.grid.scroll)
                         .size_full(),
                     )
-                    .child(Scrollbar::vertical(&self.grid_scroll)),
+                    .child(Scrollbar::vertical(&self.grid.scroll)),
             )
             .into_any_element()
     }
@@ -416,7 +487,7 @@ impl LibraryView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, _| {
-                    this.resize_origin = Some((event.position.x, this.widths[column]));
+                    this.grid.resize_origin = Some((event.position.x, this.grid.view.widths[column]));
                 }),
             )
             .on_click(|_, _, cx| cx.stop_propagation())
@@ -428,11 +499,11 @@ impl LibraryView {
                 if event.drag(cx).0 != boundary {
                     return;
                 }
-                let Some((x, width)) = this.resize_origin else {
+                let Some((x, width)) = this.grid.resize_origin else {
                     return;
                 };
                 let moved = f32::from(event.event.position.x - x);
-                this.widths[column] = (width + sign * moved).max(MIN_COLUMN_WIDTH);
+                this.grid.view.widths[column] = (width + sign * moved).max(MIN_COLUMN_WIDTH);
                 cx.notify();
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_resize(cx)))
@@ -440,14 +511,14 @@ impl LibraryView {
     }
 
     pub(crate) fn end_resize(&mut self, cx: &mut Context<Self>) {
-        if self.resize_origin.take().is_some() {
-            self.save_view(cx);
+        if self.grid.resize_origin.take().is_some() {
+            self.grid.save_view(cx);
         }
     }
 
     pub(crate) fn render_row(&self, ix: usize, library: &Snapshot, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let Some(item) = self.rows.get(ix).and_then(|id| library.item(*id)) else {
+        let Some(item) = self.grid.rows.get(ix).and_then(|id| library.item(*id)) else {
             return div().into_any_element();
         };
         let id = item.id;
@@ -488,7 +559,7 @@ impl LibraryView {
                 .when(!selected, |this| this.hover(|this| this.bg(theme.list_hover)))
                 .on_click(cx.listener(move |this, _, window, cx| this.select(Some(id), window, cx))),
             cells,
-            self.widths,
+            self.grid.view.widths,
             true,
         )
         .into_any_element()
@@ -521,11 +592,11 @@ impl LibraryView {
         let body = match store.snapshot() {
             None => centered("library-error", tr!(cx, "empty.no_library"), muted),
             Some(library) if library.items().is_empty() => self.render_welcome(cx),
-            Some(_) if self.rows.is_empty() => {
+            Some(_) if self.grid.rows.is_empty() => {
                 centered("no-results", tr!(cx, "empty.no_results"), muted)
             }
-            Some(_) if self.list_view => self.render_list(cx),
-            Some(_) if self.looking_for_parts => self.render_hits(cx),
+            Some(_) if self.grid.view.list_view => self.render_list(cx),
+            Some(_) if self.grid.looking_for_parts => self.render_hits(cx),
             Some(_) => self.render_grid(cx),
         };
         v_flex()

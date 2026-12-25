@@ -86,7 +86,7 @@ fn place_of<'a>(path: &'a str, homes: &[String]) -> Option<&'a str> {
 }
 
 impl Snapshot {
-    pub fn shop_folders(&self, root: &Path) -> HashSet<String> {
+    pub(crate) fn shop_folders(&self, root: &Path) -> HashSet<String> {
         let root = comparable(&root.to_string_lossy());
         let Some(root) = self.catalog.roots.iter().find(|known| comparable(&known.path) == root).map(|root| root.id) else {
             return HashSet::new();

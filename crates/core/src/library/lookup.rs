@@ -1,12 +1,11 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use snowcase_booth::Purchase;
 use snowcase_store::{Cache, Item, ItemId, LinkedBy, StoreError, StoreKind, StoredLookup, StoredProduct};
 
 use super::{Library, StorePage};
-use crate::lookup::{Lookup, LookupResult, LookupState, RULES, Status, download_name, query_of};
+use crate::lookup::{Halt, Lookup, LookupResult, LookupState, RULES, Status, download_name, query_of};
 use crate::purchases::{Purchases, local_keys};
 use crate::snapshot::Snapshot;
 
@@ -55,7 +54,7 @@ impl Snapshot {
         self.purchases.has_names()
     }
 
-    pub fn unread_orders(&self, orders: &[u64]) -> Vec<u64> {
+    pub(crate) fn unread_orders(&self, orders: &[u64]) -> Vec<u64> {
         self.purchases.unread_orders(orders)
     }
 
@@ -162,8 +161,7 @@ impl Library {
             status: status.as_str().to_owned(),
             candidates: (!candidates.is_empty()).then(|| serde_json::to_string(&candidates).unwrap_or_default()),
         })?;
-        Arc::make_mut(&mut Arc::make_mut(&mut self.snapshot).lookups)
-            .insert(id, LookupState { title: lookup.key(), rules: RULES, status, candidates });
+        self.shown().save_lookup(id, LookupState { title: lookup.key(), rules: RULES, status, candidates });
         Ok(linked)
     }
 
@@ -173,7 +171,7 @@ impl Library {
         }
         self.store.forget_declined_source(id, StoreKind::Booth)?;
         self.cache.forget_lookup(id.0)?;
-        Arc::make_mut(&mut Arc::make_mut(&mut self.snapshot).lookups).remove(&id);
+        self.shown().forget_lookup(id);
         self.refresh_items(&[id])
     }
 
@@ -196,7 +194,6 @@ impl Library {
             .collect();
         self.cache.replace_purchases(&products, &files)?;
         self.reload_purchases()?;
-        Arc::make_mut(&mut self.snapshot).reindex();
         let pending = self.snapshot.pending_lookups().into_iter();
         Ok(pending.filter(|lookup| lookup.purchased).map(|lookup| lookup.item_id).collect())
     }
@@ -207,7 +204,8 @@ impl Library {
     }
 
     pub fn reload_purchases(&mut self) -> Result<(), StoreError> {
-        Arc::make_mut(&mut self.snapshot).purchases = Arc::new(load_purchases(&mut self.cache)?);
+        let purchases = load_purchases(&mut self.cache)?;
+        self.shown().set_purchases(purchases);
         Ok(())
     }
 
@@ -221,7 +219,10 @@ impl Library {
         Ok(until.and_then(|until| Some(UNIX_EPOCH + Duration::from_secs(u64::try_from(until).ok()?))))
     }
 
-    pub fn stop_lookups(&mut self, until: SystemTime) -> Result<(), StoreError> {
+    pub fn halt_lookups(&mut self, halt: Halt, until: SystemTime) -> Result<(), StoreError> {
+        if halt == Halt::Offline {
+            return Ok(());
+        }
         let until = until.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         self.cache.stop_lookups(i64::try_from(until).unwrap_or(i64::MAX))
     }

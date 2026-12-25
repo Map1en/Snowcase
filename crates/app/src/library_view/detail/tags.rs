@@ -31,7 +31,7 @@ impl LibraryView {
 
     pub(crate) fn use_tag(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         self.add_tag(name, cx);
-        self.tag_input.update(cx, |input, cx| input.set_value("", window, cx));
+        self.detail.tag_input.update(cx, |input, cx| input.set_value("", window, cx));
     }
 
     pub(crate) fn render_tags(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Div {
@@ -52,7 +52,7 @@ impl LibraryView {
                 this.edit(Edit::Tag, cx, move |library| library.untag(&node, tag_id));
             })))
         }));
-        let draft = self.tag_input.read(cx).value();
+        let draft = self.detail.tag_input.read(cx).value();
         let suggestions: Vec<(String, usize)> = library
             .suggest_tags(&draft, id)
             .into_iter()
@@ -75,7 +75,7 @@ impl LibraryView {
                     }),
                 )))
             })
-            .child(tags.child(div().w(px(150.)).child(Input::new(&self.tag_input).id("tag-input").small())))
+            .child(tags.child(div().w(px(150.)).child(Input::new(&self.detail.tag_input).id("tag-input").small())))
             .when(!suggestions.is_empty(), |this| {
                 this.child(
                     h_flex()
@@ -111,6 +111,6 @@ impl LibraryView {
             )
         }));
         section(tr!(cx, "item.folders"))
-            .child(folders.child(div().w(px(170.)).child(Input::new(&self.folder_input).id("folder-input").small())))
+            .child(folders.child(div().w(px(170.)).child(Input::new(&self.detail.folder_input).id("folder-input").small())))
     }
 }

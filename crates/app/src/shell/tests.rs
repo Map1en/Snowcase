@@ -9,7 +9,8 @@ use snowcase_testing::ui::{click, count, exists, open};
 
 use super::{Page, Shell};
 use crate::i18n;
-use crate::library_store::{Account, BoothAccess, SyncNote};
+use crate::library_store::{BoothAccess, SyncNote};
+use crate::platform::account::Account;
 
 #[gpui_kit::test]
 fn nav_rail_switches_between_library_tools_and_settings(cx: &mut TestAppContext) {
@@ -333,7 +334,7 @@ fn reading_the_purchases_links_an_item_the_search_could_not_find(cx: &mut TestAp
 
     buyer.expired.store(true, Ordering::SeqCst);
     click(window, "sync-purchases", cx);
-    assert_eq!(note(cx), Some(SyncNote::Expired));
+    assert_eq!(note(cx), Some(SyncNote::Stopped(snowcase_core::purchases::SyncError::Expired)));
     assert!(!exists(window, "sign-out-booth", cx) && !buyer.is_signed_in());
 
     buyer.expired.store(false, Ordering::SeqCst);

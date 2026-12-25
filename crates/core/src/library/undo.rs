@@ -1,13 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use snowcase_store::{Media, StoreError};
 
 use super::Library;
-use crate::snapshot::{Snapshot, media_path};
+use super::edit::load_conditions;
+use crate::snapshot::media_path;
 
 const STEPS: usize = 30;
 const TRASH: &str = "trash";
@@ -69,18 +69,14 @@ impl Library {
     }
 
     fn show_last_step(&mut self) {
-        Arc::make_mut(&mut self.snapshot).last_edit = self.steps.last().map(|step| step.edit);
+        let last = self.steps.last().map(|step| step.edit);
+        self.shown().set_last_edit(last);
     }
 
     fn reload(&mut self) -> Result<(), StoreError> {
         let catalog = self.store.load()?;
-        let conditions = self.store.load_conditions()?;
-        let snapshot = Arc::make_mut(&mut self.snapshot);
-        let fresh = Snapshot::new(catalog);
-        snapshot.catalog = fresh.catalog;
-        snapshot.facts = fresh.facts;
-        snapshot.conditions = Arc::new(conditions.into_iter().filter_map(crate::snapshot::Condition::restore).collect());
-        snapshot.reindex();
+        let conditions = load_conditions(&mut self.store)?;
+        self.shown().replace_catalog(catalog, conditions);
         self.reload_projects()
     }
 
@@ -92,7 +88,7 @@ impl Library {
     pub(super) fn discard_media(&self, unused: &[Media]) {
         let folder = self.dir.join(TRASH).join(today().to_string());
         for media in unused {
-            let path = media_path(&self.snapshot.media_dir, &media.hash, &media.mime);
+            let path = media_path(&self.snapshot.dirs.media, &media.hash, &media.mime);
             if let Some(name) = path.file_name().filter(|_| path.exists()) {
                 fs::create_dir_all(&folder).ok();
                 fs::rename(&path, folder.join(name)).ok();
@@ -104,7 +100,7 @@ impl Library {
         let media = &self.snapshot.catalog.media;
         let missing: Vec<PathBuf> = media
             .iter()
-            .map(|media| media_path(&self.snapshot.media_dir, &media.hash, &media.mime))
+            .map(|media| media_path(&self.snapshot.dirs.media, &media.hash, &media.mime))
             .filter(|path| !path.exists())
             .collect();
         if missing.is_empty() {

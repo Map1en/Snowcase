@@ -1,7 +1,13 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub type Recycle = Arc<dyn Fn(&[PathBuf]) -> Result<(), String> + Send + Sync>;
+
+const LONGEST_PATH: usize = 259;
+
+pub fn can_recycle(path: &Path) -> bool {
+    path.to_string_lossy().encode_utf16().count() <= LONGEST_PATH
+}
 
 #[cfg(windows)]
 pub fn recycle_bin() -> Option<Recycle> {

@@ -6,8 +6,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::RootId;
-use snowcase_core::disk::{DiskEntry, list_dir};
-use snowcase_core::ingest::scan::join;
+use snowcase_core::disk::{DiskEntry, join, list_dir};
 use snowcase_core::snapshot::{DiskMark, DiskMarks};
 
 use crate::i18n::tr;
@@ -20,6 +19,36 @@ pub(crate) type DirKey = (RootId, String);
 
 pub(crate) type Listing = Result<Vec<DiskEntry>, ()>;
 
+pub(crate) struct DiskState {
+    pub(super) open: Option<DirKey>,
+    pub(super) listings: HashMap<DirKey, Listing>,
+    pub(super) marks: Vec<DiskMarks>,
+    loading: HashSet<DirKey>,
+    scroll: VirtualListScrollHandle,
+    selected: Option<usize>,
+}
+
+impl DiskState {
+    pub(super) fn new() -> Self {
+        Self {
+            open: None,
+            listings: HashMap::new(),
+            marks: Vec::new(),
+            loading: HashSet::new(),
+            scroll: VirtualListScrollHandle::new(),
+            selected: None,
+        }
+    }
+
+    pub(super) fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    pub(super) fn close(&mut self) {
+        self.open = None;
+    }
+}
+
 impl LibraryView {
     fn root_path(&self, root: RootId, cx: &App) -> Option<String> {
         let library = self.store.read(cx).snapshot()?;
@@ -27,7 +56,7 @@ impl LibraryView {
     }
 
     fn disk_folder(&self, cx: &App) -> Option<PathBuf> {
-        let (root, dir) = self.disk.as_ref()?;
+        let (root, dir) = self.disk.open.as_ref()?;
         Some(Path::new(&self.root_path(*root, cx)?).join(dir))
     }
 
@@ -36,7 +65,7 @@ impl LibraryView {
             return;
         };
         let key = (root, dir.clone());
-        if !self.loading_dirs.insert(key.clone()) {
+        if !self.disk.loading.insert(key.clone()) {
             return;
         }
         let path: PathBuf = if dir.is_empty() { PathBuf::from(base) } else { Path::new(&base).join(&dir) };
@@ -44,9 +73,9 @@ impl LibraryView {
         cx.spawn(async move |this, cx| {
             let listing = listed.await;
             this.update(cx, |this, cx| {
-                this.loading_dirs.remove(&key);
-                let shown = this.disk.as_ref() == Some(&key);
-                this.listings.insert(key, listing);
+                this.disk.loading.remove(&key);
+                let shown = this.disk.open.as_ref() == Some(&key);
+                this.disk.listings.insert(key, listing);
                 if shown {
                     this.refresh_disk(cx);
                 }
@@ -58,23 +87,23 @@ impl LibraryView {
     }
 
     pub(crate) fn open_disk(&mut self, root: RootId, dir: String, cx: &mut Context<Self>) {
-        self.tag_manager = None;
-        self.disk = Some((root, dir));
-        self.disk_selected = None;
-        self.disk_scroll = VirtualListScrollHandle::new();
+        self.tags.close();
+        self.disk.open = Some((root, dir));
+        self.disk.selected = None;
+        self.disk.scroll = VirtualListScrollHandle::new();
         self.reload_disk(cx);
         self.refresh_disk(cx);
         cx.notify();
     }
 
     pub(crate) fn set_disk_mode(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.tag_manager = None;
+        self.tags.close();
         if !on {
-            self.disk = None;
+            self.disk.close();
             cx.notify();
             return;
         }
-        if self.disk.is_some() {
+        if self.disk.is_open() {
             return;
         }
         let first = self
@@ -85,29 +114,29 @@ impl LibraryView {
         match first {
             Some(root) => self.open_disk(root, String::new(), cx),
             None => {
-                self.disk = Some((RootId(0), String::new()));
+                self.disk.open = Some((RootId(0), String::new()));
                 cx.notify();
             }
         }
     }
 
     pub(crate) fn leave_removed_root(&mut self, cx: &mut Context<Self>) {
-        if self.disk.as_ref().is_some_and(|(root, _)| self.root_path(*root, cx).is_none()) {
-            self.disk = None;
+        if self.disk.open.as_ref().is_some_and(|(root, _)| self.root_path(*root, cx).is_none()) {
+            self.disk.close();
             self.set_disk_mode(true, cx);
         }
     }
 
     pub(crate) fn reload_disk(&mut self, cx: &mut Context<Self>) {
-        if let Some(place) = self.disk.clone() {
-            self.listings.remove(&place);
+        if let Some(place) = self.disk.open.clone() {
+            self.disk.listings.remove(&place);
             self.load_dir(place.0, place.1, cx);
         }
     }
 
     pub(crate) fn refresh_disk(&mut self, cx: &App) {
-        self.disk_marks = match (&self.disk, self.store.read(cx).snapshot()) {
-            (Some(place), Some(library)) => match self.listings.get(place) {
+        self.disk.marks = match (&self.disk.open, self.store.read(cx).snapshot()) {
+            (Some(place), Some(library)) => match self.disk.listings.get(place) {
                 Some(Ok(entries)) => library.disk_marks(place.0, &place.1, entries),
                 _ => Vec::new(),
             },
@@ -116,17 +145,17 @@ impl LibraryView {
     }
 
     pub(crate) fn subdirs(&self, root: RootId, dir: &str) -> Option<Vec<String>> {
-        match self.listings.get(&(root, dir.to_owned()))? {
+        match self.disk.listings.get(&(root, dir.to_owned()))? {
             Ok(entries) => Some(entries.iter().filter(|entry| entry.is_dir).map(|entry| entry.name.clone()).collect()),
             Err(()) => Some(Vec::new()),
         }
     }
 
     fn pick_disk_entry(&mut self, ix: usize, enter: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(place) = self.disk.clone() else {
+        let Some(place) = self.disk.open.clone() else {
             return;
         };
-        let Some(Ok(entries)) = self.listings.get(&place) else {
+        let Some(Ok(entries)) = self.disk.listings.get(&place) else {
             return;
         };
         let Some(entry) = entries.get(ix) else {
@@ -137,15 +166,15 @@ impl LibraryView {
             self.open_disk(place.0, dir, cx);
             return;
         }
-        self.disk_selected = Some(ix);
-        let item = self.disk_marks.get(ix).and_then(|marks| marks.item);
+        self.disk.selected = Some(ix);
+        let item = self.disk.marks.get(ix).and_then(|marks| marks.item);
         self.select(item, window, cx);
     }
 
     pub(crate) fn render_disk(&self, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let Some(place) = &self.disk else {
+        let Some(place) = &self.disk.open else {
             return div();
         };
         let (root, dir) = (place.0, &place.1);
@@ -188,7 +217,7 @@ impl LibraryView {
                     .child(label),
             );
         }
-        let body = match self.listings.get(place) {
+        let body = match self.disk.listings.get(place) {
             None => div().flex_1().into_any_element(),
             Some(Err(())) => div().flex_1().child(centered("disk-unreadable", tr!(cx, "disk.unreadable"), muted)).into_any_element(),
             Some(Ok(entries)) if entries.is_empty() => div().flex_1().child(centered("disk-empty", tr!(cx, "disk.empty"), muted)).into_any_element(),
@@ -201,17 +230,17 @@ impl LibraryView {
                     .overflow_hidden()
                     .child(
                         v_virtual_list(cx.entity(), "disk-list", sizes, |this, range, _, cx| {
-                            let Some(Ok(entries)) = this.disk.as_ref().and_then(|place| this.listings.get(place)) else {
+                            let Some(Ok(entries)) = this.disk.open.as_ref().and_then(|place| this.disk.listings.get(place)) else {
                                 return Vec::new();
                             };
                             range
                                 .filter_map(|ix| Some(this.render_disk_row(ix, entries.get(ix)?, cx)))
                                 .collect()
                         })
-                        .track_scroll(&self.disk_scroll)
+                        .track_scroll(&self.disk.scroll)
                         .size_full(),
                     )
-                    .child(Scrollbar::vertical(&self.disk_scroll))
+                    .child(Scrollbar::vertical(&self.disk.scroll))
                     .into_any_element()
             }
         };
@@ -220,8 +249,8 @@ impl LibraryView {
 
     fn render_disk_row(&self, ix: usize, entry: &DiskEntry, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let selected = self.disk_selected == Some(ix);
-        let marks = self.disk_marks.get(ix);
+        let selected = self.disk.selected == Some(ix);
+        let marks = self.disk.marks.get(ix);
         let icon = if entry.is_dir { IconName::Folder } else { IconName::File };
         let chips = marks.into_iter().flat_map(|marks| &marks.marks).enumerate().map(|(n, mark)| {
             let (text, color) = match mark {

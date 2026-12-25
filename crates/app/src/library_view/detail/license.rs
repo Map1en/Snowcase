@@ -6,7 +6,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use snowcase_core::ItemId;
-use snowcase_core::ingest::vn3::{Vn3Answer, Vn3Item};
+use snowcase_core::{Vn3Answer, Vn3Item};
 use snowcase_core::snapshot::{ItemLicense, Snapshot, Tone, shown_name};
 
 use super::Place;
@@ -45,7 +45,7 @@ fn license_name(found: &ItemLicense) -> String {
 
 impl LibraryView {
     fn chosen_license<'a>(&self, licenses: &'a [ItemLicense<'a>]) -> Option<(usize, &'a ItemLicense<'a>)> {
-        let ix = if self.license_choice < licenses.len() { self.license_choice } else { 0 };
+        let ix = if self.detail.license_choice < licenses.len() { self.detail.license_choice } else { 0 };
         licenses.get(ix).map(|found| (ix, found))
     }
 
@@ -77,7 +77,7 @@ impl LibraryView {
             .when(licenses.len() > 1, |this| {
                 this.child(separator()).child(tr!(cx, "license.multiple_mark"))
             })
-            .child(div().text_color(theme.muted_foreground).child(if self.license_open { "▾" } else { "▸" }));
+            .child(div().text_color(theme.muted_foreground).child(if self.detail.license_open { "▾" } else { "▸" }));
         Some(
             div()
                 .id("license-summary")
@@ -88,14 +88,14 @@ impl LibraryView {
                 .cursor_pointer()
                 .child(parts)
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.license_open = !this.license_open;
+                    this.detail.license_open = !this.detail.license_open;
                     cx.notify();
                 })),
         )
     }
 
     pub(crate) fn render_license(&self, id: ItemId, library: &Snapshot, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
-        if !self.license_open {
+        if !self.detail.license_open {
             return None;
         }
         let theme = cx.theme();
@@ -108,7 +108,7 @@ impl LibraryView {
                 let button = Button::new(("license-file", ix)).compact().small().label(license_name(found));
                 let button = if ix == chosen_ix { button.outline() } else { button.ghost() };
                 button.on_click(cx.listener(move |this, _, _, cx| {
-                    this.license_choice = ix;
+                    this.detail.license_choice = ix;
                     cx.notify();
                 }))
             })));

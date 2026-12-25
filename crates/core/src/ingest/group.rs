@@ -8,21 +8,21 @@ use crate::ingest::scan::FoundFile;
 const SIGNALS: &[&str] = &["unitypackage", "fbx", "blend", "vrm", "psd", "prefab"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlannedFile {
+pub(crate) struct PlannedFile {
     pub rel_path: String,
     pub display_name: Option<String>,
     pub extracted_from: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Group {
+pub(crate) struct Group {
     pub title: String,
     pub version: Option<String>,
     pub files: Vec<PlannedFile>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Plan {
+pub(crate) struct Plan {
     pub groups: Vec<Group>,
     pub unsupported: Vec<String>,
 }
@@ -141,7 +141,7 @@ impl Sets {
     }
 }
 
-pub fn plan(
+pub(crate) fn plan(
     files: &[FoundFile],
     listings: &HashMap<String, Vec<ArchiveEntry>>,
     shops: &HashSet<String>,

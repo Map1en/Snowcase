@@ -8,11 +8,12 @@ use snowcase_store::{Cache, ItemId, PackageKey, RootId, Store, StoreError};
 use crate::ingest::scan::ArchiveCache;
 use crate::ingest::vn3::PARSER_VERSION;
 use crate::purchases::Purchases;
-use crate::snapshot::{Condition, GalleryPicture, Licenses, PackageSummary, Snapshot, record};
+use crate::snapshot::{Contents, Data, Dirs, GalleryPicture, Snapshot};
 
 mod backup;
 mod cleanup;
 mod edit;
+mod importing;
 mod jobs;
 mod lookup;
 mod pictures;
@@ -24,14 +25,15 @@ mod tidy;
 mod undo;
 
 pub use backup::{Export, finish_export};
-pub use cleanup::{CheckedCopies, check_copies, remove_empty_folders};
+pub use cleanup::{Cleaned, clean_copies};
 pub use edit::{Picture, StorePage};
+pub use importing::{ImportPlan, ReadImport, plan_import};
 pub use pages::KeptPage;
 pub use jobs::{Done, Outcome, Task, Work, run};
 pub use projects::{ProjectChanges, changed_projects};
-pub use places::{FoundAgain, LooseFile, below, check_loose, comparable, find_moved, share_found};
+pub use places::{FoundAgain, LooseFile, check_loose, comparable, find_moved, share_found};
 pub use pictures::{NewPicture, folder_size, prepare_picture};
-pub use scanning::ScanReport;
+pub use scanning::{ReadRoots, ScanPlan, ScanReport, changed_root};
 pub use tidy::{ItemMove, MoveLog, Moved, TidyPlan};
 pub use undo::Edit;
 
@@ -39,7 +41,6 @@ const MEDIA: &str = "media";
 const PAGES: &str = "pages";
 const THUMBS: &str = "thumbs";
 const GALLERY: &str = "gallery";
-
 
 pub struct Library {
     dir: PathBuf,
@@ -75,16 +76,6 @@ impl Library {
                 (Cache::open(dir)?, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Purchases::default())
             }
         };
-        let mut snapshot = Snapshot::new(catalog);
-        snapshot.conditions = Arc::new(store.load_conditions()?.into_iter().filter_map(Condition::restore).collect());
-        snapshot.projects = Arc::new(store.load_projects()?);
-        snapshot.project_scans =
-            Arc::new(project_scans.into_iter().map(projects::restore).map(|scan| (scan.path.clone(), Arc::new(scan))).collect());
-        snapshot.media_dir = dir.join(MEDIA);
-        snapshot.thumbs_dir = dir.join(THUMBS);
-        snapshot.gallery_dir = dir.join(GALLERY);
-        snapshot.pages_dir = dir.join(PAGES);
-        snapshot.pages = Arc::new(pages::kept_products(&snapshot.pages_dir));
         let mut galleries: HashMap<u64, Vec<GalleryPicture>> = HashMap::new();
         for (page, picture) in gallery {
             galleries.entry(u64::try_from(page).unwrap_or_default()).or_default().push(GalleryPicture {
@@ -93,44 +84,35 @@ impl Library {
                 missing: picture.missing,
             });
         }
-        snapshot.gallery = Arc::new(galleries);
-        snapshot.packages = Arc::new(
-            packages
-                .iter()
-                .map(|scanned| (scanned.key.clone(), Arc::new(PackageSummary::of(scanned))))
-                .collect(),
-        );
-        snapshot.pictures = Arc::new(pictures.into_iter().map(|picture| (picture.key, picture.thumb)).collect());
-        let mut licenses = Licenses::new();
-        for scanned in scanned_licenses.into_iter().filter(|scanned| scanned.parser == PARSER_VERSION) {
-            let license = match &scanned.result {
-                Ok(Some(json)) => match serde_json::from_str(json) {
-                    Ok(license) => Some(Arc::new(license)),
-                    Err(_) => continue,
-                },
-                _ => None,
-            };
-            record(&mut licenses, scanned.key, license);
+        let readable = scanned_licenses.into_iter().filter(|scanned| scanned.parser == PARSER_VERSION);
+        let licenses = readable.filter_map(|scanned| match &scanned.result {
+            Ok(Some(json)) => Some((scanned.key, Some(Arc::new(serde_json::from_str(json).ok()?)))),
+            _ => Some((scanned.key, None)),
+        });
+        let contents = Contents::of(&packages, pictures, licenses.collect(), shortcuts);
+        let dirs = Dirs { media: dir.join(MEDIA), thumbs: dir.join(THUMBS), gallery: dir.join(GALLERY), pages: dir.join(PAGES) };
+        let data = Data {
+            catalog,
+            conditions: Arc::new(edit::load_conditions(&mut store)?),
+            projects: Arc::new(store.load_projects()?),
+            project_scans: Arc::new(project_scans.into_iter().map(projects::restore).map(|scan| (scan.path.clone(), Arc::new(scan))).collect()),
+            pages: Arc::new(pages::kept_products(&dirs.pages)),
+            gallery: Arc::new(galleries),
+            purchases: Arc::new(purchases),
+            dirs,
+            ..Data::default()
+        };
+        let mut snapshot = Snapshot::new(data, contents);
+        for (id, state) in lookups.into_iter().filter_map(lookup::restore) {
+            if snapshot.item(id).is_some_and(|item| state.title.lines().next() == Some(item.title.as_str())) {
+                snapshot.save_lookup(id, state);
+            }
         }
-        snapshot.licenses = Arc::new(licenses);
-        snapshot.shortcuts = Arc::new(
-            shortcuts
-                .into_iter()
-                .map(|scanned| (scanned.key, scanned.booth_id.and_then(|id| u64::try_from(id).ok())))
-                .collect(),
-        );
-        snapshot.purchases = Arc::new(purchases);
-        let lookups = lookups.into_iter().filter_map(lookup::restore);
-        let current = lookups.filter(|(id, state)| snapshot.item(*id).is_some_and(|item| state.title.lines().next() == Some(item.title.as_str()))).collect();
-        snapshot.lookups = Arc::new(current);
         let mut library = Self {
             dir: dir.to_path_buf(),
             store,
             cache,
-            snapshot: Arc::new({
-                snapshot.reindex();
-                snapshot
-            }),
+            snapshot: Arc::new(snapshot),
             archives: ArchiveCache::default(),
             repaint: HashSet::new(),
             moved_roots: HashSet::new(),
@@ -145,12 +127,16 @@ impl Library {
         self.snapshot.clone()
     }
 
+    fn shown(&mut self) -> &mut Snapshot {
+        Arc::make_mut(&mut self.snapshot)
+    }
+
     fn refresh_items(&mut self, ids: &[ItemId]) -> Result<(), StoreError> {
         if ids.is_empty() {
             return Ok(());
         }
         let rows = self.store.load_items(ids)?;
-        Arc::make_mut(&mut self.snapshot).apply_items(ids, rows);
+        self.shown().apply_items(ids, rows);
         Ok(())
     }
 }

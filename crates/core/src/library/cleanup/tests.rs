@@ -85,3 +85,32 @@ fn an_archive_inside_the_archive_stays_and_its_own_copies_are_compared_with_it()
     assert!(same.iter().any(|path| path.ends_with("Coat.unitypackage")));
     assert!(same.iter().all(|path| !path.ends_with("Textures.zip")));
 }
+
+#[test]
+fn only_files_that_are_really_gone_count_as_removed() {
+    let (data, assets) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let root = assets.path();
+    let mut zip = zip::ZipWriter::new(File::create(root.join("Hat.zip")).unwrap());
+    for name in ["Hat/Hat.unitypackage", "Hat/a/a.png", "Hat/b/b.png", "Hat/c/c.png"] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(name.as_bytes()).unwrap();
+        write(root, name, name.as_bytes());
+    }
+    zip.finish().unwrap();
+    let mut library = Library::open(data.path()).unwrap();
+    library.scan_root(root, CodePage::Other).unwrap();
+    let item = library.items()[0].id;
+    let short = |path: &Path| !path.ends_with("c.png");
+    let locked = |files: &[PathBuf]| {
+        assert!(files.iter().all(|file| short(file)), "a path that is too long is never handed over");
+        files.iter().filter(|file| !file.ends_with("b.png")).for_each(|file| fs::remove_file(file).unwrap());
+        Err("one file is in use".to_owned())
+    };
+
+    assert_eq!(clean_copies(&library, item, short, locked, &AtomicBool::new(true)), Cleaned::default(), "stopped before anything moves");
+    let cleaned = clean_copies(&library, item, short, locked, &AtomicBool::new(false));
+
+    assert_eq!((cleaned.removed, cleaned.kept.len(), cleaned.kept[0].as_str()), (2, 3, "one file is in use"));
+    assert!(cleaned.kept[1].ends_with("b.png") && cleaned.kept[2].ends_with("c.png"));
+    assert!(!root.join("Hat/a").exists() && root.join("Hat/b/b.png").exists() && root.join("Hat/c/c.png").exists());
+}

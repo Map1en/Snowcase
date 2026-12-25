@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use snowcase_core::ingest::project::NotImported;
+use snowcase_core::unity::NotImported;
 
 pub type Import = Arc<dyn Fn(&Path, &Path) -> Result<(), NotImported> + Send + Sync>;
 
@@ -17,7 +17,7 @@ pub fn unity() -> Option<Import> {
 
 #[cfg(windows)]
 fn import(project: &Path, package: &Path) -> Result<(), NotImported> {
-    use snowcase_core::ingest::project::{editor_version, Editors, import_arguments, is_open};
+    use snowcase_core::unity::{editor_version, Editors, import_arguments, is_open};
     let failed = |error: std::io::Error| NotImported::Failed(error.to_string());
     let version = editor_version(project).map_err(failed)?.unwrap_or_default();
     let editor = editor_folders().into_iter().map(|folder| folder.join(&version).join("Editor").join("Unity.exe")).find(|editor| editor.exists());

@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::Input;
-use gpui_kit::component::select::Select;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::*;
 use gpui_kit::*;
 use snowcase_core::snapshot::item_node;
@@ -13,6 +13,48 @@ use snowcase_core::library::Edit;
 use crate::i18n::tr;
 use crate::library_view::grid::GRID_PADDING;
 use crate::library_view::*;
+
+pub(crate) struct OrganizeState {
+    tags: Entity<InputState>,
+    folder: Choices,
+}
+
+impl OrganizeState {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<LibraryView>) -> Self {
+        Self {
+            tags: cx.new(|cx| InputState::new(window, cx)),
+            folder: cx.new(|cx| SelectState::new(Vec::new(), None, window, cx)),
+        }
+    }
+
+    pub(super) fn set_folders(&self, folders: Vec<Choice>, window: &mut Window, cx: &mut Context<LibraryView>) {
+        self.folder.update(cx, |select, cx| select.set_items(folders, window, cx));
+    }
+
+    pub(super) fn localize(&self, window: &mut Window, cx: &mut Context<LibraryView>) {
+        set_placeholder(&self.tags, "batch.tags", window, cx);
+    }
+
+    pub(super) fn subscriptions(&self, window: &mut Window, cx: &mut Context<LibraryView>) -> Vec<Subscription> {
+        vec![
+            cx.subscribe_in(&self.tags, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.tag_chosen(window, cx);
+                }
+            }),
+            cx.subscribe_in(&self.folder, window, |this, select, event: &SelectEvent<Vec<Choice>>, window, cx| {
+                let SelectEvent::Confirm(Some(folder)) = event else {
+                    return;
+                };
+                match folder.parse() {
+                    Ok(folder) => this.file_chosen(FolderId(folder), cx),
+                    Err(_) => this.add_folder(true, window, cx),
+                }
+                select.update(cx, |select, cx| select.set_selected_index(None, window, cx));
+            }),
+        ]
+    }
+}
 
 impl LibraryView {
     pub(crate) fn render_choice<I: Into<ElementId>>(&self, id: I, node: FacetNode, cx: &Context<Self>) -> impl IntoElement + use<I> {
@@ -35,8 +77,8 @@ impl LibraryView {
     }
 
     pub(crate) fn choose_all(&mut self, cx: &mut Context<Self>) {
-        for (ix, id) in self.rows.iter().enumerate() {
-            match self.parts.get(ix).filter(|parts| !parts.is_empty() && !self.list_view) {
+        for (ix, id) in self.grid.rows.iter().enumerate() {
+            match self.grid.parts.get(ix).filter(|parts| !parts.is_empty() && !self.grid.view.list_view) {
                 Some(parts) => self.chosen.extend(parts.iter().map(|part| part.node.clone())),
                 None => {
                     self.chosen.insert(item_node(*id));
@@ -47,7 +89,7 @@ impl LibraryView {
     }
 
     pub(crate) fn tag_chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.batch_input.read(cx).value().to_string();
+        let text = self.organize.tags.read(cx).value().to_string();
         let names: Vec<String> = text.split(TAG_SEPARATORS).map(|name| name.trim().to_owned()).filter(|name| !name.is_empty()).collect();
         if names.is_empty() {
             return;
@@ -59,8 +101,8 @@ impl LibraryView {
             if written.await.is_some() {
                 this.update_in(cx, |this, window, cx| {
                     this.chosen.retain(|node| !tagged.contains(node));
-                    if this.batch_input.read(cx).value() == text {
-                        this.batch_input.update(cx, |input, cx| input.set_value("", window, cx));
+                    if this.organize.tags.read(cx).value() == text {
+                        this.organize.tags.update(cx, |input, cx| input.set_value("", window, cx));
                     }
                     cx.notify();
                 })
@@ -140,7 +182,7 @@ impl LibraryView {
                 .border_color(theme.border)
                 .bg(theme.primary.opacity(0.06))
                 .child(div().text_sm().font_semibold().child(tr!(cx, "batch.chosen", count = self.chosen.len())))
-                .child(div().w(px(240.)).child(Input::new(&self.batch_input).id("batch-tags").small()))
+                .child(div().w(px(240.)).child(Input::new(&self.organize.tags).id("batch-tags").small()))
                 .child(
                     Button::new("batch-tag")
                         .primary()
@@ -151,7 +193,7 @@ impl LibraryView {
                 .child(
                     div()
                         .w(px(190.))
-                        .child(Select::new(&self.batch_folder).id("batch-folder").placeholder(tr!(cx, "batch.folder")).small()),
+                        .child(Select::new(&self.organize.folder).id("batch-folder").placeholder(tr!(cx, "batch.folder")).small()),
                 )
                 .children(self.chosen_items().map(|_| {
                     Button::new("batch-merge")

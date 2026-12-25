@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use snowcase_store::{BlobId, FacetKey, ItemFile, ItemId, PackageKey, ScannedPackage};
 
-use super::{Snapshot, record};
+use super::Snapshot;
 use crate::ingest::avatars::{avatars_in, only_certain};
 use crate::ingest::project::parse_guid;
 
@@ -101,25 +101,6 @@ impl Snapshot {
             self.packages.get(&self.package_key(archive, member)?)
         })
         .map(Arc::as_ref)
-    }
-
-    pub(crate) fn copy_contents(&mut self, from: &PackageKey, to: &PackageKey) {
-        if let Some(package) = self.packages.get(from).cloned() {
-            Arc::make_mut(&mut self.packages).entry(to.clone()).or_insert(package);
-        }
-        if let Some(shortcut) = self.shortcuts.get(from).copied() {
-            Arc::make_mut(&mut self.shortcuts).entry(to.clone()).or_insert(shortcut);
-        }
-        if let Some(picture) = self.pictures.get(from).cloned() {
-            Arc::make_mut(&mut self.pictures).entry(to.clone()).or_insert(picture);
-        }
-        let licenses = self.licenses.get(&from.fingerprint).into_iter().flatten();
-        if let Some(license) = licenses.filter(|(member, _)| *member == from.member).map(|(_, license)| license.clone()).next() {
-            let known = self.licenses.get(&to.fingerprint).is_some_and(|rows| rows.iter().any(|(member, _)| *member == to.member));
-            if !known {
-                record(Arc::make_mut(&mut self.licenses), to.clone(), license);
-            }
-        }
     }
 
     pub(crate) fn home_of<'a>(&self, file: &'a ItemFile) -> (BlobId, Option<&'a str>) {

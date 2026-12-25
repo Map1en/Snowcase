@@ -9,8 +9,8 @@ use tao::window::WindowBuilder;
 use snowcase_booth::{FetchError, Fetched};
 use wry::{PageLoadEvent, WebContext, WebViewBuilder};
 
-use crate::credentials;
-use crate::library_store::Account;
+use super::account::Account;
+use super::credentials;
 
 pub const ARGUMENT: &str = "--booth-login";
 pub const HOME: &str = "https://accounts.booth.pm/library";

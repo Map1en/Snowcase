@@ -30,7 +30,7 @@ impl LibraryView {
             let pages = read.await;
             this.update(cx, |this, cx| {
                 if this.selected.and_then(|id| this.store.read(cx).snapshot()?.booth_id(id)) == Some(product) {
-                    this.page = Some(PageView { product, pages, shown: 0, fetching: false, note });
+                    this.detail.page = Some(PageView { product, pages, shown: 0, fetching: false, note });
                     cx.notify();
                 }
             })
@@ -40,7 +40,7 @@ impl LibraryView {
     }
 
     fn keep_page_again(&mut self, product: u64, cx: &mut Context<Self>) {
-        if let Some(page) = &mut self.page {
+        if let Some(page) = &mut self.detail.page {
             page.fetching = true;
         }
         cx.notify();
@@ -48,7 +48,7 @@ impl LibraryView {
         cx.spawn(async move |this, cx| {
             let kept = kept.await;
             this.update(cx, |this, cx| {
-                if this.page.is_some() {
+                if this.detail.page.is_some() {
                     this.load_pages(product, Some(kept), cx);
                 }
             })
@@ -58,11 +58,11 @@ impl LibraryView {
     }
 
     pub(crate) fn page_button(&self, product: u64, cx: &Context<Self>) -> Button {
-        let open = self.page.as_ref().is_some_and(|view| view.product == product);
+        let open = self.detail.page.as_ref().is_some_and(|view| view.product == product);
         Button::new("kept-page").ghost().xsmall().label(tr!(cx, "page.kept")).tooltip(tr!(cx, "page.about")).selected(open).on_click(cx.listener(
             move |this, _, _, cx| {
                 if open {
-                    this.page = None;
+                    this.detail.page = None;
                     cx.notify();
                 } else {
                     this.load_pages(product, None, cx);
@@ -72,13 +72,13 @@ impl LibraryView {
     }
 
     pub(crate) fn render_page(&self, product: u64, cx: &Context<Self>) -> Option<Div> {
-        let view = self.page.as_ref().filter(|view| view.product == product)?;
+        let view = self.detail.page.as_ref().filter(|view| view.product == product)?;
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let dates = view.pages.iter().enumerate().map(|(ix, page)| {
             Button::new(("page-version", ix)).ghost().xsmall().label(kept_on(page)).selected(ix == view.shown).on_click(cx.listener(
                 move |this, _, _, cx| {
-                    if let Some(view) = &mut this.page {
+                    if let Some(view) = &mut this.detail.page {
                         view.shown = ix;
                     }
                     cx.notify();

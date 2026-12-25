@@ -20,17 +20,17 @@ pub(crate) enum BoothStatus {
 impl LibraryView {
     pub(crate) fn link_booth(&mut self, id: ItemId, text: &str, cx: &mut Context<Self>) {
         let Some(booth_id) = booth::item_id(text) else {
-            self.booth_status = Some(BoothStatus::Failed(tr!(cx, "booth.not_a_link").to_string()));
+            self.detail.booth_status = Some(BoothStatus::Failed(tr!(cx, "booth.not_a_link").to_string()));
             cx.notify();
             return;
         };
-        self.booth_status = Some(BoothStatus::Fetching);
+        self.detail.booth_status = Some(BoothStatus::Fetching);
         cx.notify();
         let linked = self.store.update(cx, |store, cx| store.link_booth(id, booth_id, cx));
         cx.spawn(async move |this, cx| {
             let linked = linked.await;
             this.update(cx, |this, cx| {
-                this.booth_status = linked.err().map(BoothStatus::Failed);
+                this.detail.booth_status = linked.err().map(BoothStatus::Failed);
                 cx.notify();
             })
             .ok();
@@ -132,8 +132,8 @@ impl LibraryView {
             .min_w_0()
             .gap_1()
             .text_xs()
-            .child(Input::new(&self.booth_input).id("booth-input").small())
-            .children(self.booth_status.as_ref().map(|status| match status {
+            .child(Input::new(&self.detail.booth_input).id("booth-input").small())
+            .children(self.detail.booth_status.as_ref().map(|status| match status {
                 BoothStatus::Fetching => {
                     div().text_color(theme.muted_foreground).child(tr!(cx, "booth.fetching")).into_any_element()
                 }
