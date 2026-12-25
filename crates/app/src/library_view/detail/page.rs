@@ -7,12 +7,18 @@ use snowcase_core::library::KeptPage;
 use crate::i18n::tr;
 use crate::library_view::*;
 
+enum PageNote {
+    Fetching,
+    Changed,
+    Same,
+    Failed(String),
+}
+
 pub(crate) struct PageView {
     product: u64,
     pub(crate) pages: Vec<KeptPage>,
     shown: usize,
-    fetching: bool,
-    note: Option<Result<bool, String>>,
+    note: Option<PageNote>,
 }
 
 fn kept_on(page: &KeptPage) -> String {
@@ -21,7 +27,7 @@ fn kept_on(page: &KeptPage) -> String {
 }
 
 impl LibraryView {
-    fn load_pages(&mut self, product: u64, note: Option<Result<bool, String>>, cx: &mut Context<Self>) {
+    fn load_pages(&mut self, product: u64, note: Option<PageNote>, cx: &mut Context<Self>) {
         let Some(library) = self.store.read(cx).shared_snapshot() else {
             return;
         };
@@ -30,7 +36,7 @@ impl LibraryView {
             let pages = read.await;
             this.update(cx, |this, cx| {
                 if this.selected.and_then(|id| this.store.read(cx).snapshot()?.booth_id(id)) == Some(product) {
-                    this.detail.page = Some(PageView { product, pages, shown: 0, fetching: false, note });
+                    this.detail.page = Some(PageView { product, pages, shown: 0, note });
                     cx.notify();
                 }
             })
@@ -41,15 +47,19 @@ impl LibraryView {
 
     fn keep_page_again(&mut self, product: u64, cx: &mut Context<Self>) {
         if let Some(page) = &mut self.detail.page {
-            page.fetching = true;
+            page.note = Some(PageNote::Fetching);
         }
         cx.notify();
         let kept = self.store.update(cx, |store, cx| store.keep_page_again(product, cx));
         cx.spawn(async move |this, cx| {
-            let kept = kept.await;
+            let note = match kept.await {
+                Ok(true) => PageNote::Changed,
+                Ok(false) => PageNote::Same,
+                Err(error) => PageNote::Failed(error),
+            };
             this.update(cx, |this, cx| {
                 if this.detail.page.is_some() {
-                    this.load_pages(product, Some(kept), cx);
+                    this.load_pages(product, Some(note), cx);
                 }
             })
             .ok();
@@ -86,10 +96,10 @@ impl LibraryView {
             ))
         });
         let note = match &view.note {
-            _ if view.fetching => Some(tr!(cx, "booth.fetching")),
-            Some(Ok(true)) => Some(tr!(cx, "page.changed")),
-            Some(Ok(false)) => Some(tr!(cx, "page.same")),
-            Some(Err(error)) => Some(error.clone().into()),
+            Some(PageNote::Fetching) => Some(tr!(cx, "booth.fetching")),
+            Some(PageNote::Changed) => Some(tr!(cx, "page.changed")),
+            Some(PageNote::Same) => Some(tr!(cx, "page.same")),
+            Some(PageNote::Failed(error)) => Some(error.clone().into()),
             None if view.pages.is_empty() => Some(tr!(cx, "page.none")),
             None => None,
         };
@@ -125,7 +135,7 @@ impl LibraryView {
                             .outline()
                             .xsmall()
                             .label(tr!(cx, "page.again"))
-                            .disabled(view.fetching)
+                            .disabled(matches!(view.note, Some(PageNote::Fetching)))
                             .on_click(cx.listener(move |this, _, _, cx| this.keep_page_again(product, cx))),
                     ),
                 )

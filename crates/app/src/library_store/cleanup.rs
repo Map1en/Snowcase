@@ -8,16 +8,34 @@ use snowcase_core::library::clean_copies;
 use super::LibraryStore;
 use crate::platform::recycle::can_recycle;
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum CleaningPhase {
+    #[default]
+    Idle,
+    Waiting(Vec<ItemId>),
+    Running,
+    Finished,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Cleaning {
-    pub running: bool,
+    pub phase: CleaningPhase,
     pub done: usize,
     pub total: usize,
-    pub finished: bool,
     pub removed: usize,
     pub kept: Vec<String>,
-    pub queued: Vec<ItemId>,
     stop: Arc<AtomicBool>,
+}
+
+impl Cleaning {
+    pub(super) fn take_waiting(&mut self) -> Option<Vec<ItemId>> {
+        let CleaningPhase::Waiting(items) = &mut self.phase else {
+            return None;
+        };
+        let items = std::mem::take(items);
+        self.phase = CleaningPhase::Idle;
+        Some(items)
+    }
 }
 
 impl LibraryStore {
@@ -39,24 +57,23 @@ impl LibraryStore {
     }
 
     pub(super) fn start_queued_cleaning(&mut self, cx: &mut Context<Self>) -> bool {
-        let items = std::mem::take(&mut self.cleaning.queued);
-        let queued = !items.is_empty();
-        if queued {
-            self.clean_copies(items, cx);
-        }
-        queued
+        let Some(items) = self.cleaning.take_waiting() else {
+            return false;
+        };
+        self.clean_copies(items, cx);
+        true
     }
 
     pub fn clean_copies(&mut self, items: Vec<ItemId>, cx: &mut Context<Self>) {
-        if items.is_empty() || self.recycle.is_none() || self.restoring || self.cleaning.running || self.tidying.running {
+        if items.is_empty() || self.recycle.is_none() || self.restoring || self.cleaning.phase == CleaningPhase::Running || self.tidying.running {
             return;
         }
         if self.scanning.running {
-            self.cleaning = Cleaning { queued: items, ..Cleaning::default() };
+            self.cleaning = Cleaning { phase: CleaningPhase::Waiting(items), ..Cleaning::default() };
             cx.notify();
             return;
         }
-        self.cleaning = Cleaning { running: true, total: items.len(), ..Cleaning::default() };
+        self.cleaning = Cleaning { phase: CleaningPhase::Running, total: items.len(), ..Cleaning::default() };
         let epoch = self.epoch;
         self.hold_scans(cx);
         cx.spawn(async move |this, cx| {
@@ -80,8 +97,7 @@ impl LibraryStore {
                 }
             }
             this.update(cx, |this, cx| {
-                this.cleaning.running = false;
-                this.cleaning.finished = true;
+                this.cleaning.phase = CleaningPhase::Finished;
                 this.release_scans(cx);
             })
             .ok();

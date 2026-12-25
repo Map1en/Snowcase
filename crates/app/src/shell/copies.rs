@@ -9,6 +9,7 @@ use snowcase_core::snapshot::ExtractedCopy;
 
 use super::{Page, Shell};
 use crate::i18n::tr;
+use crate::library_store::CleaningPhase;
 use crate::library_view::format_size;
 
 const LISTED: usize = 200;
@@ -68,16 +69,15 @@ impl Shell {
                             0 => tr!(cx, "copies.go"),
                             _ => tr!(cx, "copies.clean", count = count, size = format_size(size)),
                         })
-                        .disabled(count == 0 || !ready || !cleaning.queued.is_empty())
+                        .disabled(count == 0 || !ready || matches!(cleaning.phase, CleaningPhase::Waiting(_)))
                         .on_click(cx.listener(|this, _, window, cx| this.confirm_cleaning(window, cx))),
                 )
         });
-        let state = if cleaning.running {
-            Some(tr!(cx, "copies.running", done = cleaning.done, total = cleaning.total))
-        } else if !cleaning.queued.is_empty() {
-            Some(tr!(cx, "copies.queued"))
-        } else {
-            cleaning.finished.then(|| tr!(cx, "copies.done", count = cleaning.removed))
+        let state = match cleaning.phase {
+            CleaningPhase::Idle => None,
+            CleaningPhase::Waiting(_) => Some(tr!(cx, "copies.queued")),
+            CleaningPhase::Running => Some(tr!(cx, "copies.running", done = cleaning.done, total = cleaning.total)),
+            CleaningPhase::Finished => Some(tr!(cx, "copies.done", count = cleaning.removed)),
         };
         let kept = cleaning.kept.iter().take(KEPT_LISTED).map(|path| div().text_xs().text_color(muted).child(path.clone()));
         let rows = copies.into_iter().take(LISTED).enumerate().map(|(ix, copy)| {
@@ -135,7 +135,7 @@ impl Shell {
                     .gap_3()
                     .items_center()
                     .child(div().id("copies-state").test_support().text_sm().child(state))
-                    .children(cleaning.running.then(|| {
+                    .children((cleaning.phase == CleaningPhase::Running).then(|| {
                         Button::new("stop-cleaning")
                             .outline()
                             .xsmall()

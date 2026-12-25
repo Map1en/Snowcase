@@ -8,7 +8,7 @@ use snowcase_core::lookup::Halt;
 use snowcase_core::snapshot::Snapshot;
 
 use crate::i18n::{self, tr};
-use crate::library_store::{LibraryStore, Stage};
+use crate::library_store::{BackgroundPhase, LibraryStore, LookupPhase, Stage};
 use crate::library_view::*;
 use crate::library_view::widgets::format_size;
 
@@ -80,7 +80,8 @@ impl LibraryView {
                 .label(tr!(cx, "status.unsupported", count = store.unsupported().len()))
                 .tooltip(format!("{}\n{}", tr!(cx, "status.unsupported_tip"), listed.join("\n")))
         });
-        let background = progress.running.then(|| {
+        let paused = progress.phase == BackgroundPhase::Paused;
+        let background = (progress.phase != BackgroundPhase::Idle).then(|| {
             let mut label = match progress.stage {
                 Stage::Files => tr!(cx, "status.background", done = progress.done, total = progress.total).to_string(),
                 Stage::Projects => tr!(cx, "status.projects", done = progress.done, total = progress.total).to_string(),
@@ -89,7 +90,7 @@ impl LibraryView {
                     let mut label =
                         tr!(cx, "status.packages", done = size(progress.bytes_done), total = size(progress.bytes_total))
                             .to_string();
-                    let speed = progress.since.filter(|_| !progress.paused).and_then(|(since, bytes)| {
+                    let speed = progress.since.filter(|_| !paused).and_then(|(since, bytes)| {
                         let seconds = cx.background_executor().now().duration_since(since).as_secs_f64();
                         (seconds >= 1.).then(|| (progress.bytes_done.saturating_sub(bytes) as f64 / seconds) as u64)
                     });
@@ -105,11 +106,10 @@ impl LibraryView {
                     label
                 }
             };
-            if progress.paused {
+            if paused {
                 label.push_str(" · ");
                 label.push_str(&tr!(cx, "status.paused"));
             }
-            let paused = progress.paused;
             h_flex()
                 .gap_2()
                 .items_center()
@@ -140,28 +140,28 @@ impl LibraryView {
                 )
         });
         let lookup = store.lookup_progress();
-        let lookup = (lookup.running || lookup.halted.is_some()).then(|| {
+        let lookup = (!matches!(lookup.phase, LookupPhase::Idle | LookupPhase::Finished)).then(|| {
             let mut label = match lookup.pages_left {
                 0 => tr!(cx, "status.lookup", done = lookup.done, total = lookup.total, linked = lookup.linked).to_string(),
                 left => tr!(cx, "status.pages", count = left).to_string(),
             };
-            let note = match lookup.halted {
-                Some(Halt::Busy) => Some(tr!(cx, "status.lookup_busy")),
-                Some(Halt::Refused) => Some(tr!(cx, "status.lookup_refused")),
-                Some(Halt::Offline) => Some(tr!(cx, "status.lookup_offline")),
-                None if lookup.paused => Some(tr!(cx, "status.paused")),
-                None => None,
+            let note = match lookup.phase {
+                LookupPhase::Halted(Halt::Busy) => Some(tr!(cx, "status.lookup_busy")),
+                LookupPhase::Halted(Halt::Refused) => Some(tr!(cx, "status.lookup_refused")),
+                LookupPhase::Halted(Halt::Offline) => Some(tr!(cx, "status.lookup_offline")),
+                LookupPhase::Paused => Some(tr!(cx, "status.paused")),
+                _ => None,
             };
             if let Some(note) = note {
                 label.push_str(" · ");
                 label.push_str(&note);
             }
-            let paused = lookup.paused;
+            let paused = lookup.phase == LookupPhase::Paused;
             h_flex()
                 .gap_2()
                 .items_center()
                 .child(div().id("lookup-progress").test_support().child(label))
-                .when(lookup.running, |this| {
+                .when(lookup.phase.is_active(), |this| {
                     this.child(
                         Button::new("pause-lookup")
                             .ghost()
@@ -179,7 +179,7 @@ impl LibraryView {
                     )
                 })
         });
-        let finished = store.snapshot().filter(|_| store.lookup_progress().finished).map(|library| {
+        let finished = store.snapshot().filter(|_| store.lookup_progress().phase == LookupPhase::Finished).map(|library| {
             let summary = library.lookup_summary();
             h_flex()
                 .gap_2()

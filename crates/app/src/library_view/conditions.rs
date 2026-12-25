@@ -12,10 +12,14 @@ use crate::library_view::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Draft {
-    pub id: Option<ConditionId>,
-    pub kind: ConditionKind,
-    pub terms: Vec<LicenseCondition>,
-    pub search: String,
+    id: Option<ConditionId>,
+    rule: DraftRule,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DraftRule {
+    Words { kind: ConditionKind, search: String },
+    License(Vec<LicenseCondition>),
 }
 
 fn kind_label(kind: ConditionKind, cx: &App) -> SharedString {
@@ -87,22 +91,22 @@ impl LibraryView {
 
     pub(crate) fn draft_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let search = self.filter.search.trim().to_owned();
-        let draft = Draft { id: None, kind: ConditionKind::Part, terms: Vec::new(), search: search.clone() };
+        let draft = Draft { id: None, rule: DraftRule::Words { kind: ConditionKind::Part, search: search.clone() } };
         self.open_draft(draft, &search, &search, window, cx);
     }
 
     pub(crate) fn draft_license(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let terms = self.filter.license.clone();
         let name = terms_text(&terms, cx);
-        self.open_draft(Draft { id: None, kind: ConditionKind::License, terms, search: String::new() }, &name, "", window, cx);
+        self.open_draft(Draft { id: None, rule: DraftRule::License(terms) }, &name, "", window, cx);
     }
 
     fn draft_saved(&mut self, condition: &Condition, window: &mut Window, cx: &mut Context<Self>) {
-        let (words, terms) = match &condition.rule {
-            Rule::Words(words) => (words.join("，"), Vec::new()),
-            Rule::License(terms) => (String::new(), terms.clone()),
+        let (words, rule) = match &condition.rule {
+            Rule::Words(words) => (words.join("，"), DraftRule::Words { kind: condition.kind, search: String::new() }),
+            Rule::License(terms) => (String::new(), DraftRule::License(terms.clone())),
         };
-        self.open_draft(Draft { id: Some(condition.id), kind: condition.kind, terms, search: String::new() }, &condition.name, &words, window, cx);
+        self.open_draft(Draft { id: Some(condition.id), rule }, &condition.name, &words, window, cx);
     }
 
     pub(crate) fn draft_typed(&mut self, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -121,13 +125,13 @@ impl LibraryView {
         cx.notify();
         let name = self.conditions.name.read(cx).value().to_string();
         let words = self.conditions.words.read(cx).value().to_string();
-        let rule = match draft.kind {
-            ConditionKind::License => Rule::License(draft.terms.clone()),
-            _ => Rule::Words(words.split(TAG_SEPARATORS).map(str::to_owned).collect()),
+        let (kind, rule) = match &draft.rule {
+            DraftRule::Words { kind, .. } => (*kind, Rule::Words(words.split(TAG_SEPARATORS).map(str::to_owned).collect())),
+            DraftRule::License(terms) => (ConditionKind::License, Rule::License(terms.clone())),
         };
         let saved = self
             .store
-            .update(cx, |store, cx| store.change(cx, move |library| library.undoable(Edit::Condition, |library| library.save_condition(draft.id, draft.kind, &name, rule))));
+            .update(cx, |store, cx| store.change(cx, move |library| library.undoable(Edit::Condition, |library| library.save_condition(draft.id, kind, &name, rule))));
         cx.spawn_in(window, async move |this, cx| {
             let saved = saved.await.flatten();
             this.update_in(cx, |this, window, cx| {
@@ -142,13 +146,13 @@ impl LibraryView {
                 if draft.id.is_none() {
                     this.conditions.editing = false;
                     this.filter.conditions.push(id);
-                    if draft.kind == ConditionKind::License {
-                        if this.filter.license == draft.terms {
-                            this.filter.license.clear();
+                    match &draft.rule {
+                        DraftRule::License(terms) if this.filter.license == *terms => this.filter.license.clear(),
+                        DraftRule::Words { search, .. } if this.filter.search.trim() == search => {
+                            this.top_bar.clear_search(window, cx);
+                            this.filter.search.clear();
                         }
-                    } else if this.filter.search.trim() == draft.search {
-                        this.top_bar.clear_search(window, cx);
-                        this.filter.search.clear();
+                        _ => {}
                     }
                 }
                 this.grid.fold_hits();
@@ -161,7 +165,7 @@ impl LibraryView {
 
     fn draft_ready(&self, draft: &Draft, cx: &App) -> bool {
         let words = self.conditions.words.read(cx).value();
-        let worded = draft.kind == ConditionKind::License || words.split(TAG_SEPARATORS).any(|word| !word.trim().is_empty());
+        let worded = matches!(draft.rule, DraftRule::License(_)) || words.split(TAG_SEPARATORS).any(|word| !word.trim().is_empty());
         worded && !self.conditions.name.read(cx).value().trim().is_empty()
     }
 
@@ -265,31 +269,33 @@ impl LibraryView {
 
     fn render_draft(&self, draft: &Draft, cx: &Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        let fields = if draft.kind == ConditionKind::License {
-            div().text_xs().text_color(theme.muted_foreground).child(terms_text(&draft.terms, cx)).into_any_element()
-        } else {
-            let kinds = [ConditionKind::Wearer, ConditionKind::Part];
-            h_flex()
-                .flex_wrap()
-                .gap_2()
-                .child(div().w(px(340.)).child(Input::new(&self.conditions.words).id("condition-words").small()))
-                .child(
-                    ButtonGroup::new("condition-kind")
-                        .outline()
-                        .small()
-                        .children(kinds.map(|kind| {
-                            Button::new(SharedString::from(format!("condition-kind-{}", kind.as_str())))
-                                .label(kind_label(kind, cx))
-                                .selected(draft.kind == kind)
-                        }))
-                        .on_click(cx.listener(move |this, selected: &Vec<usize>, _, cx| {
-                            if let (Some(draft), Some(kind)) = (&mut this.conditions.draft, selected.first().and_then(|ix| kinds.get(*ix))) {
-                                draft.kind = *kind;
-                            }
-                            cx.notify();
-                        })),
-                )
-                .into_any_element()
+        let fields = match &draft.rule {
+            DraftRule::License(terms) => div().text_xs().text_color(theme.muted_foreground).child(terms_text(terms, cx)).into_any_element(),
+            DraftRule::Words { kind: chosen, .. } => {
+                let kinds = [ConditionKind::Wearer, ConditionKind::Part];
+                h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(div().w(px(340.)).child(Input::new(&self.conditions.words).id("condition-words").small()))
+                    .child(
+                        ButtonGroup::new("condition-kind")
+                            .outline()
+                            .small()
+                            .children(kinds.map(|kind| {
+                                Button::new(SharedString::from(format!("condition-kind-{}", kind.as_str())))
+                                    .label(kind_label(kind, cx))
+                                    .selected(*chosen == kind)
+                            }))
+                            .on_click(cx.listener(move |this, selected: &Vec<usize>, _, cx| {
+                                let picked = selected.first().and_then(|ix| kinds.get(*ix));
+                                if let (Some(Draft { rule: DraftRule::Words { kind, .. }, .. }), Some(picked)) = (&mut this.conditions.draft, picked) {
+                                    *kind = *picked;
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element()
+            }
         };
         h_flex()
             .id("condition-draft")

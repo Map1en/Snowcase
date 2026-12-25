@@ -14,7 +14,7 @@ impl LibraryStore {
         }
         self.background = Background::default();
         self.lookups.forget_progress();
-        self.cleaning.queued.clear();
+        self.cleaning.take_waiting();
         let restored = self.write(cx, move |library| Ok(library.restore(&source)));
         self.restoring = true;
         cx.spawn(async move |this, cx| {

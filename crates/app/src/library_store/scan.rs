@@ -154,9 +154,7 @@ impl LibraryStore {
     pub(super) fn hold_scans(&mut self, cx: &mut Context<Self>) {
         self.scanning.running = true;
         self.scanning.everything = true;
-        if self.background.progress.running {
-            self.cancel_background(cx);
-        }
+        self.cancel_background(cx);
         cx.notify();
     }
 

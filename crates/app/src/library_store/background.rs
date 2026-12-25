@@ -20,8 +20,18 @@ pub enum Stage {
     Projects,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BackgroundPhase {
+    #[default]
+    Idle,
+    Running,
+    Paused,
+    Stopping,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Progress {
+    pub phase: BackgroundPhase,
     pub stage: Stage,
     pub since: Option<(Instant, u64)>,
     pub done: usize,
@@ -29,14 +39,11 @@ pub struct Progress {
     pub bytes_done: u64,
     pub bytes_total: u64,
     pub failures: Vec<(String, String)>,
-    pub paused: bool,
-    pub running: bool,
 }
 
 #[derive(Default)]
 pub(super) struct Background {
     pub(super) progress: Progress,
-    cancelled: bool,
     stop: Arc<AtomicBool>,
     again: bool,
     wake: Option<oneshot::Sender<()>>,
@@ -55,14 +62,14 @@ impl LibraryStore {
     }
 
     pub fn start_background(&mut self, cx: &mut Context<Self>) {
-        if self.background.progress.running {
+        if self.background.progress.phase != BackgroundPhase::Idle {
             self.background.again = true;
             return;
         }
         let listed = self.change(cx, |library| Ok(library.pending_files()));
         self.background = Background {
             progress: Progress {
-                running: true,
+                phase: BackgroundPhase::Running,
                 ..Progress::default()
             },
             ..Background::default()
@@ -85,8 +92,8 @@ impl LibraryStore {
     }
 
     pub fn pause_background(&mut self, cx: &mut Context<Self>) {
-        if self.background.progress.running {
-            self.background.progress.paused = true;
+        if self.background.progress.phase == BackgroundPhase::Running {
+            self.background.progress.phase = BackgroundPhase::Paused;
             self.background.stop.store(true, Ordering::Relaxed);
             cx.notify();
         }
@@ -94,10 +101,11 @@ impl LibraryStore {
 
     pub fn resume_background(&mut self, cx: &mut Context<Self>) {
         let progress = &mut self.background.progress;
-        if progress.paused {
-            progress.since = Some((cx.background_executor().now(), progress.bytes_done));
+        if progress.phase != BackgroundPhase::Paused {
+            return;
         }
-        progress.paused = false;
+        progress.phase = BackgroundPhase::Running;
+        progress.since = Some((cx.background_executor().now(), progress.bytes_done));
         self.background.stop.store(false, Ordering::Relaxed);
         if let Some(wake) = self.background.wake.take() {
             wake.send(()).ok();
@@ -106,26 +114,29 @@ impl LibraryStore {
     }
 
     pub fn cancel_background(&mut self, cx: &mut Context<Self>) {
-        self.background.cancelled = true;
-        self.background.again = false;
         self.resume_background(cx);
+        if self.background.progress.phase == BackgroundPhase::Idle {
+            return;
+        }
+        self.background.progress.phase = BackgroundPhase::Stopping;
+        self.background.again = false;
         self.background.stop.store(true, Ordering::Relaxed);
+        cx.notify();
     }
 }
 
 fn next_step(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, stage: Stage) -> Step {
     this.update(cx, |this, _| {
         let background = &mut this.background;
-        if background.cancelled {
-            Step::Stop
-        } else if background.progress.paused {
-            let (wake, waiting) = oneshot::channel();
-            background.wake = Some(wake);
-            Step::Wait(waiting)
-        } else if stage != Stage::Files && background.again {
-            Step::Stop
-        } else {
-            Step::Go
+        match background.progress.phase {
+            BackgroundPhase::Stopping => Step::Stop,
+            BackgroundPhase::Paused => {
+                let (wake, waiting) = oneshot::channel();
+                background.wake = Some(wake);
+                Step::Wait(waiting)
+            }
+            _ if stage != Stage::Files && background.again => Step::Stop,
+            _ => Step::Go,
         }
     })
     .unwrap_or(Step::Stop)
@@ -255,9 +266,7 @@ async fn flush(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, batch: &mut V
 
 fn finish(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp) {
     this.update(cx, |this, cx| {
-        let progress = &mut this.background.progress;
-        progress.running = false;
-        progress.paused = false;
+        this.background.progress.phase = BackgroundPhase::Idle;
         let again = this.background.again;
         cx.notify();
         if again {

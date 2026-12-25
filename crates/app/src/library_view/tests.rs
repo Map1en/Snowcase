@@ -1006,6 +1006,8 @@ fn without_a_connection_the_lookup_stops_but_not_for_the_day(cx: &mut TestAppCon
 
     use snowcase_core::lookup::Halt;
 
+    use crate::library_store::LookupPhase;
+
     let (Fixture { library, dir }, _assets) = fixtures::scanned(5);
     let requests = Arc::new(AtomicUsize::new(0));
     let sent = requests.clone();
@@ -1021,7 +1023,7 @@ fn without_a_connection_the_lookup_stops_but_not_for_the_day(cx: &mut TestAppCon
 
     assert!(exists(window, "lookup-progress", cx));
     assert!(!exists(window, "pause-lookup", cx));
-    view.read_with(cx, |view, cx| assert_eq!(view.store.read(cx).lookup_progress().halted, Some(Halt::Offline)));
+    view.read_with(cx, |view, cx| assert_eq!(view.store.read(cx).lookup_progress().phase, LookupPhase::Halted(Halt::Offline)));
     assert_eq!(requests.load(Ordering::SeqCst), 4);
     assert_eq!(Library::open(dir.path()).unwrap().lookups_stopped_until().unwrap(), None);
 }
@@ -1060,6 +1062,8 @@ fn a_refusal_stops_lookups_for_a_day_even_after_a_restart(cx: &mut TestAppContex
 
     use snowcase_core::lookup::Halt;
 
+    use crate::library_store::LookupPhase;
+
     let (Fixture { library, dir }, _assets) = fixtures::scanned(5);
     let requests = Arc::new(AtomicUsize::new(0));
     let refuse = |requests: &Arc<AtomicUsize>| {
@@ -1071,13 +1075,13 @@ fn a_refusal_stops_lookups_for_a_day_even_after_a_restart(cx: &mut TestAppContex
     };
     let (window, view) = open_with_fetch(library, refuse(&requests), cx);
     assert!(exists(window, "lookup-progress", cx));
-    view.read_with(cx, |view, cx| assert_eq!(view.store.read(cx).lookup_progress().halted, Some(Halt::Refused)));
+    view.read_with(cx, |view, cx| assert_eq!(view.store.read(cx).lookup_progress().phase, LookupPhase::Halted(Halt::Refused)));
     assert_eq!(requests.load(Ordering::SeqCst), 2);
 
     let (window, view) = open_with_fetch(Library::open(dir.path()).unwrap(), refuse(&requests), cx);
 
     assert!(exists(window, "lookup-progress", cx));
-    view.read_with(cx, |view, cx| assert_eq!(view.store.read(cx).lookup_progress().halted, Some(Halt::Refused)));
+    view.read_with(cx, |view, cx| assert_eq!(view.store.read(cx).lookup_progress().phase, LookupPhase::Halted(Halt::Refused)));
     assert_eq!(requests.load(Ordering::SeqCst), 2);
 }
 

@@ -22,8 +22,9 @@ mod unity;
 mod watch;
 mod web;
 
-pub use background::Stage;
-pub use lookup::BoothAccess;
+pub use background::{BackgroundPhase, Stage};
+pub use cleanup::CleaningPhase;
+pub use lookup::{BoothAccess, LookupPhase};
 pub use purchases::SyncNote;
 
 type Job = Box<dyn FnOnce(&mut Library) + Send>;

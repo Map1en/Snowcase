@@ -40,16 +40,29 @@ impl BoothAccess {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LookupPhase {
+    #[default]
+    Idle,
+    Running,
+    Paused,
+    Halted(Halt),
+    Finished,
+}
+
+impl LookupPhase {
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::Running | Self::Paused)
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LookupProgress {
-    pub running: bool,
-    pub paused: bool,
+    pub phase: LookupPhase,
     pub done: usize,
     pub total: usize,
     pub linked: usize,
     pub pages_left: usize,
-    pub halted: Option<Halt>,
-    pub finished: bool,
 }
 
 #[derive(Default)]
@@ -161,7 +174,9 @@ impl LibraryStore {
     }
 
     pub fn dismiss_lookup(&mut self, cx: &mut Context<Self>) {
-        self.lookups.progress.finished = false;
+        if self.lookups.progress.phase == LookupPhase::Finished {
+            self.lookups.progress.phase = LookupPhase::Idle;
+        }
         cx.notify();
     }
 
@@ -196,7 +211,7 @@ impl LibraryStore {
         }
         self.lookups.asked.extend(&ids);
         self.lookups.fresh.extend(ids);
-        if !self.lookups.progress.running {
+        if !self.lookups.progress.phase.is_active() {
             self.start_lookup(cx);
         }
     }
@@ -210,14 +225,16 @@ impl LibraryStore {
     }
 
     pub fn pause_lookup(&mut self, cx: &mut Context<Self>) {
-        if self.lookups.progress.running {
-            self.lookups.progress.paused = true;
+        if self.lookups.progress.phase == LookupPhase::Running {
+            self.lookups.progress.phase = LookupPhase::Paused;
             cx.notify();
         }
     }
 
     pub fn resume_lookup(&mut self, cx: &mut Context<Self>) {
-        self.lookups.progress.paused = false;
+        if self.lookups.progress.phase == LookupPhase::Paused {
+            self.lookups.progress.phase = LookupPhase::Running;
+        }
         if let Some(wake) = self.lookups.wake.take() {
             wake.send(()).ok();
         }
@@ -228,7 +245,7 @@ impl LibraryStore {
         if halt == Halt::Offline {
             self.lookups.failed.clear();
         }
-        self.lookups.progress.halted = Some(halt);
+        self.lookups.progress.phase = LookupPhase::Halted(halt);
         self.lookups.resume_at = Some(until);
     }
 
@@ -240,42 +257,36 @@ impl LibraryStore {
         if self.is_halted() || self.lookups.manual && self.lookups.asked.is_empty() {
             return;
         }
-        if self.lookups.progress.running {
+        if self.lookups.progress.phase.is_active() {
             self.lookups.again = true;
             return;
         }
         let listed = self.change(cx, |library| Ok((library.pending_lookups(), library.lookups_stopped_until()?)));
-        let earlier = self.lookups.progress.finished.then_some(self.lookups.progress.linked);
-        self.lookups.progress = LookupProgress { running: true, ..LookupProgress::default() };
+        let earlier = (self.lookups.progress.phase == LookupPhase::Finished).then_some(self.lookups.progress.linked);
+        self.lookups.progress = LookupProgress { phase: LookupPhase::Running, ..LookupProgress::default() };
         self.lookups.again = false;
         cx.notify();
         let session = Session::new(access.web(cx), access.start, access.floor, access.pictures);
         let task = cx.spawn(async move |this, cx| {
             match listed.await {
                 Some((_, Some(until))) if SystemTime::now() < until => {
-                    this.update(cx, |this, _| {
-                        this.lookups.progress.halted = Some(Halt::Refused);
-                        this.lookups.resume_at = Some(until);
-                    })
-                    .ok();
+                    this.update(cx, |this, _| this.note_halt(Halt::Refused, until)).ok();
                 }
                 Some((pending, _)) => run(&this, cx, session, pending).await,
                 None => {}
             }
             this.update(cx, |this, cx| {
                 this.find_missing(cx);
-                let lookups = &mut this.lookups;
-                lookups.progress.running = false;
-                lookups.progress.paused = false;
-                lookups.progress.finished =
-                    (lookups.progress.done > 0 || earlier.is_some()) && lookups.progress.halted.is_none();
-                lookups.progress.linked += earlier.unwrap_or_default();
-                if lookups.progress.halted.is_none() {
-                    lookups.asked.clear();
-                }
-                let again = lookups.again && lookups.progress.halted.is_none();
                 cx.notify();
-                if again {
+                let lookups = &mut this.lookups;
+                lookups.progress.linked += earlier.unwrap_or_default();
+                if matches!(lookups.progress.phase, LookupPhase::Halted(_)) {
+                    return;
+                }
+                let has_news = lookups.progress.done > 0 || earlier.is_some();
+                lookups.progress.phase = if has_news { LookupPhase::Finished } else { LookupPhase::Idle };
+                lookups.asked.clear();
+                if lookups.again {
                     this.start_lookup(cx);
                 }
             })
@@ -334,7 +345,7 @@ async fn run(this: &WeakEntity<LibraryStore>, cx: &mut AsyncApp, mut session: Se
             return;
         }
         let paused = this.update(cx, |this, _| {
-            this.lookups.progress.paused.then(|| {
+            (this.lookups.progress.phase == LookupPhase::Paused).then(|| {
                 let (wake, waiting) = oneshot::channel();
                 this.lookups.wake = Some(wake);
                 waiting

@@ -3,7 +3,7 @@ use snowcase_core::StoreError;
 use snowcase_core::snapshot::item_node;
 use snowcase_testing::fixtures::{self, Fixture};
 
-use super::{LibraryStore, Stage};
+use super::{BackgroundPhase, LibraryStore, Stage};
 
 fn store(cx: &mut TestAppContext) -> (Entity<LibraryStore>, impl Sized + use<>) {
     let Fixture { library, dir } = fixtures::library(5, 3);
@@ -84,11 +84,11 @@ fn background_work_runs_every_file_and_reports_progress(cx: &mut TestAppContext)
     assert_eq!(pending(&store, cx), 3);
 
     store.update(cx, |store, cx| store.start_background(cx));
-    assert!(progress(&store, cx).running);
+    assert_eq!(progress(&store, cx).phase, BackgroundPhase::Running);
     cx.run_until_parked();
 
     let done = progress(&store, cx);
-    assert_eq!((done.stage, done.done, done.total, done.running), (Stage::Packages, 3, 3, false));
+    assert_eq!((done.stage, done.done, done.total, done.phase), (Stage::Packages, 3, 3, BackgroundPhase::Idle));
     assert_eq!(done.bytes_done, done.bytes_total);
     assert!(done.failures.is_empty());
     assert_eq!(pending(&store, cx), 0);
@@ -104,7 +104,7 @@ fn paused_work_waits_until_resumed(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let paused = progress(&store, cx);
-    assert_eq!((paused.stage, paused.done, paused.total, paused.paused, paused.running), (Stage::Files, 0, 3, true, true));
+    assert_eq!((paused.stage, paused.done, paused.total, paused.phase), (Stage::Files, 0, 3, BackgroundPhase::Paused));
 
     store.update(cx, |store, cx| store.resume_background(cx));
     cx.run_until_parked();
@@ -123,7 +123,7 @@ fn cancelled_work_stops_and_starting_again_finishes_what_is_left(cx: &mut TestAp
     cx.run_until_parked();
     store.update(cx, |store, cx| store.cancel_background(cx));
     cx.run_until_parked();
-    assert!(!progress(&store, cx).running);
+    assert_eq!(progress(&store, cx).phase, BackgroundPhase::Idle);
     assert_eq!(pending(&store, cx), 3);
 
     store.update(cx, |store, cx| store.start_background(cx));
@@ -170,7 +170,7 @@ fn work_found_while_a_run_is_going_is_picked_up_when_it_ends(cx: &mut TestAppCon
     cx.run_until_parked();
 
     assert_eq!(pending(&store, cx), 0);
-    assert!(!progress(&store, cx).running);
+    assert_eq!(progress(&store, cx).phase, BackgroundPhase::Idle);
 }
 
 #[gpui_kit::test]
@@ -208,7 +208,7 @@ fn pausing_holds_even_when_the_work_is_due_to_start_over(cx: &mut TestAppContext
     });
     cx.run_until_parked();
     let paused = progress(&store, cx);
-    assert_eq!((paused.stage, paused.done, paused.paused, paused.running), (Stage::Packages, 0, true, true));
+    assert_eq!((paused.stage, paused.done, paused.phase), (Stage::Packages, 0, BackgroundPhase::Paused));
 
     store.update(cx, |store, cx| store.resume_background(cx));
     cx.run_until_parked();
@@ -243,7 +243,7 @@ fn new_files_are_organized_before_the_remaining_packages_are_read(cx: &mut TestA
             let mut seen = seen.borrow_mut();
             match seen.last_mut() {
                 Some(last) if last.0 == progress.stage => last.1 = progress.done,
-                _ if progress.running => seen.push((progress.stage, progress.done)),
+                _ if progress.phase != BackgroundPhase::Idle => seen.push((progress.stage, progress.done)),
                 _ => {}
             }
         })
@@ -265,7 +265,7 @@ fn new_files_are_organized_before_the_remaining_packages_are_read(cx: &mut TestA
     );
     assert_eq!(stages.borrow()[0].1, 0, "no package is read before the new file is organized");
     assert_eq!(pending(&store, cx), 0);
-    assert!(!progress(&store, cx).running);
+    assert_eq!(progress(&store, cx).phase, BackgroundPhase::Idle);
 }
 
 #[gpui_kit::test]
